@@ -84,6 +84,8 @@ _RELEASE_GROUP = re.compile(r"(?<=\S)-([A-Za-z][A-Za-z0-9@]{1,40})$")
 # Thor...-FraMeSToR.mkv-WtF-xpost.mkv → the group is FraMeSToR.
 _DOUBLE_MKV = re.compile(r"\.mkv-.+$", re.I)
 _STACK_TAIL = re.compile(r"[-._ ]*(?:cd|dvd|part|pt|disc|disk)[-._ ]*\d{1,2}$", re.I)
+# What a file manager or an indexer adds after the group: "-Copy(1)", " - Copy", " - Copy (2)", " (1)", "[rarbg]".
+_COPY_TAIL = re.compile(r"(?:[-._ ]*\(\d{1,3}\)|[-._ ]*-[-._ ]*copy|[-._ ]*\[[^\[\]]*\])$", re.I)
 # Words that trail the real group, as in Name-CiNEPHiLES-xpost. They are not the group.
 _GROUP_NOISE = {"xpost", "repost"}
 _DEFAULT_NOISE = "xpost, repost"
@@ -134,6 +136,7 @@ def release_group(name, noise=None):
     A trailing word from Settings, Files (xpost, repost, and whatever else is listed) is skipped.
     A name that already ends in .mkv, then more text, then another .mkv, keeps the group in front of
     the first .mkv. The .mkv-tag tail is dropped first, for a file or a folder.
+    A copy mark (-Copy(1), " - Copy", " (1)") or a bracket tag ([rarbg]) at the very end is dropped too.
     """
     skipped = noise_words() if noise is None else split_noise("\n".join(noise))
     base = os.path.basename(str(name or ""))
@@ -141,6 +144,8 @@ def release_group(name, noise=None):
     if extension.lower() == ".mkv":
         stem = _DOUBLE_MKV.sub("", stem)
     stem = _STACK_TAIL.sub("", stem).rstrip(" ._-")
+    while _COPY_TAIL.search(stem):
+        stem = _COPY_TAIL.sub("", stem).rstrip(" ._-")
     while stem:
         match = _RELEASE_GROUP.search(stem)
         if not match:

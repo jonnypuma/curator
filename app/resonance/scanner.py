@@ -898,7 +898,8 @@ def album_folder(path):
         return real
     album = os.path.join(base, *parts[:depth])
     artist = os.path.dirname(album)
-    if DISC_ONLY.match(os.path.basename(album)) and not _same_path(artist, base) and _grouped_discs(artist):
+    if ((DISC_ONLY.match(os.path.basename(album)) or _is_disc_set(artist)) and not _same_path(artist, base)
+            and _grouped_discs(artist)):
         return artist
     return album
 
@@ -2248,6 +2249,69 @@ def _outside_library(configured):
     return " AND ".join(f"NOT {clause}" for clause in clauses), params
 
 
+# Folders that hold the discs of one album, known from the tags and not from what the folders are called.
+#
+# The disc number of a track has always come from its tag first (discnumber), then from the folder name, then from the
+# file name. Whether a set of sibling folders is one album or several was decided by their names alone (CD1, Disc 2,
+# Digital Media 01), so discs in folders with any other name were split into albums of their own. The tags settle that
+# better: folders whose tracks carry the same release (the same MusicBrainz release id, else the same album title by the
+# same artist) and each a different single disc number are the discs of one album. Names are the fallback for files
+# with no disc tag.
+_SPLIT_DISCS_SQL = """
+    WITH per AS (
+        SELECT a.id, a.artist_id, regexp_replace(a.path, '/[^/]+/?$', '') AS parent,
+               COALESCE(a.musicbrainz_release_id::text, '') AS release, lower(btrim(a.title)) AS title,
+               MIN(t.disc_number) AS low, MAX(t.disc_number) AS high
+        FROM albums a JOIN tracks t ON t.album_id = a.id
+        GROUP BY a.id
+    ), folders AS (
+        SELECT parent, COUNT(*) AS albums FROM per GROUP BY parent
+    )
+    SELECT p.parent
+    FROM per p JOIN folders f ON f.parent = p.parent
+    GROUP BY p.parent, p.artist_id, f.albums
+    HAVING COUNT(*) >= 2
+       AND COUNT(*) = f.albums                         -- every album in that folder is one of the discs
+       AND bool_and(p.low = p.high)                    -- each folder holds one disc
+       AND COUNT(DISTINCT p.low) = COUNT(*)            -- and each a different one
+       AND ((COUNT(DISTINCT p.release) = 1 AND MIN(p.release) <> '') OR COUNT(DISTINCT p.title) = 1)
+"""
+# An album that already spans several subfolders stays one album, whatever the subfolders are called.
+_NESTED_ALBUMS_SQL = """
+    SELECT a.path
+    FROM albums a JOIN tracks t ON t.album_id = a.id
+    WHERE left(t.file_path, length(a.path) + 1) = a.path || '/'
+      AND position('/' in substr(t.file_path, length(a.path) + 2)) > 0
+    GROUP BY a.id, a.path
+    HAVING COUNT(DISTINCT split_part(substr(t.file_path, length(a.path) + 2), '/', 1)) >= 2
+       AND COUNT(DISTINCT t.disc_number) >= 2
+"""
+_disc_sets = {"at": 0.0, "paths": frozenset()}
+DISC_SETS_KEPT = 120
+
+
+def disc_set_folders(fresh=False):
+    """Folders the tags say hold the discs of one album. Read from the library, kept for DISC_SETS_KEPT seconds.
+    Never raises: when it cannot be read the last answer stands and folder names decide."""
+    now = time.time()
+    if not fresh and now - _disc_sets["at"] < DISC_SETS_KEPT:
+        return _disc_sets["paths"]
+    try:
+        found = {row["parent"] for row in db.fetchall(_SPLIT_DISCS_SQL)}
+        found |= {row["path"] for row in db.fetchall(_NESTED_ALBUMS_SQL)}
+        roots = {os.path.normpath(root) for root in music_roots()}
+        paths = frozenset(os.path.normpath(path) for path in found if path and os.path.normpath(path) not in roots)
+    except Exception:
+        logger.info("could not read which folders are disc sets", exc_info=True)
+        return _disc_sets["paths"]
+    _disc_sets.update({"at": now, "paths": paths})
+    return paths
+
+
+def _is_disc_set(path):
+    return os.path.normpath(path) in disc_set_folders()
+
+
 def _grouped_discs(path):
     albums = []
     try:
@@ -2260,7 +2324,8 @@ def _grouped_discs(path):
         child = os.path.join(path, name)
         if os.path.isdir(child) and _contains_audio(child):
             albums.append(name)
-    return len(albums) >= 2 and all(DISC_ONLY.match(name) for name in albums)
+    # The tags first, then the folder names.
+    return len(albums) >= 2 and (_is_disc_set(path) or all(DISC_ONLY.match(name) for name in albums))
 
 
 def _album_directories(artist_path):
@@ -2282,7 +2347,7 @@ def _album_directories(artist_path):
             continue
         if _contains_audio(entry.path):
             albums.append(entry.path)
-    if len(albums) >= 2 and all(DISC_ONLY.match(os.path.basename(path)) for path in albums):
+    if len(albums) >= 2 and (_is_disc_set(artist_path) or all(DISC_ONLY.match(os.path.basename(path)) for path in albums)):
         return [artist_path]
     return albums
 

@@ -34,6 +34,9 @@ function renderTwinShows() {
             del: `data-action="twin-delete" data-id="${escapeHtml(show.id)}"`,
             delTitle: "Delete this show folder from disk",
             remove: `data-action="twin-remove" data-id="${escapeHtml(show.id)}"`,
+            extra: shows.length > 1
+                ? `<button type="button" class="btn-ghost" data-action="twin-merge" data-id="${escapeHtml(show.id)}" title="Keep this folder and move the files of the other folder${shows.length > 2 ? "s" : ""} into it">Merge into this folder…</button>`
+                : "",
         });
     }).join("");
     const shared = shows.length > 1 ? compareSharedIds(first, shows[1], [["tvdb_id", "TheTVDB id"], ["tmdb_id", "TMDB id"], ["imdb_id", "IMDb id"]]) : [];
@@ -86,6 +89,34 @@ function deleteTwinAsk(id) {
         await loadTwinShows();
         applyTwinMarks(state.twins.shows.map((row) => ({ id: row.id, duplicate_show: state.twins.shows.length - 1, duplicate_release: state.twins.shows.length > 1 })));
     }, true, null, true);
+}
+
+// Merge: the folder whose button was pressed stays, every other folder of the show moves into it.
+async function openTwinMerge(keepId) {
+    const drops = state.twins.shows.filter((row) => row.id !== keepId).map((row) => row.id);
+    if (!drops.length) return;
+    const data = await api("/api/v1/twin-shows/merge-preview", { method: "POST", body: { keep_id: keepId, drop_ids: drops } });
+    state.twins.merge = { keep: keepId, drops };
+    document.getElementById("twin-merge-lines").innerHTML = twinMergeHtml(data.plans || []);
+    document.getElementById("twin-merge-remove").checked = true;
+    document.getElementById("twin-merge-modal").classList.remove("hidden");
+}
+
+function twinMergeHtml(plans) {
+    return plans.map((plan) => (plan.lines || []).map((line) => `<p>${escapeHtml(line)}</p>`).join("")).join("")
+        || `<p class="muted">Nothing to merge.</p>`;
+}
+
+async function confirmTwinMerge() {
+    const merge = state.twins.merge;
+    if (!merge) return;
+    const remove = document.getElementById("twin-merge-remove").checked;
+    const data = await api("/api/v1/twin-shows/merge", { method: "POST", body: { keep_id: merge.keep, drop_ids: merge.drops, remove_folder: remove } });
+    state.twins.merge = null;
+    document.getElementById("twin-merge-modal").classList.add("hidden");
+    document.getElementById("twin-modal").classList.add("hidden");
+    notify(data.status === "queued" ? "Merge queued. It starts when the current library job finishes." : "Merge started. The show is read again when the files have moved.", "info");
+    if (typeof pollSystem === "function") pollSystem();
 }
 
 // The same for music: the window behind an artist's Duplicate pill.
@@ -201,6 +232,8 @@ function onTwinAction(name, action) {
     if (name === "twin-artists-dismiss") return runAction(() => dismissTwinArtists(action.dataset.left, action.dataset.right));
     if (name === "twin-artists-undo") return runAction(undoTwinArtists);
     if (name === "twin-artists-merge") return runAction(() => mergeTwinArtist(action.dataset.id));
+    if (name === "twin-merge") return runAction(() => openTwinMerge(action.dataset.id), "Working out what moves…");
+    if (name === "twin-merge-confirm") return runAction(confirmTwinMerge);
     if (name === "twin-dismiss") return runAction(() => dismissTwinShows(action.dataset.left, action.dataset.right));
     if (name === "twin-undo") return runAction(undoTwinShows);
     if (name === "twin-delete") return deleteTwinAsk(action.dataset.id);

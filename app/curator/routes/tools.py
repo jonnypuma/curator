@@ -130,6 +130,49 @@ def twin_shows_restore(body: ShowPair):
     return copies.restore_shows(str(_uuid(body.left_id)), str(_uuid(body.right_id)))
 
 
+class ShowMerge(BaseModel):
+    keep_id: str
+    drop_ids: list[str]
+    remove_folder: bool = True
+
+
+@router.post("/twin-shows/merge-preview")
+def twin_shows_merge_preview(body: ShowMerge):
+    from curator.routes.scrape import _uuid
+    from curator.video import show_merge
+
+    keep = str(_uuid(body.keep_id))
+    plans = []
+    for drop in body.drop_ids:
+        plan = show_merge.plan(keep, str(_uuid(drop)))
+        plans.append({"keep": plan["keep"], "drop": plan["drop"], "lines": plan["lines"], "files": len(plan["moves"]),
+                      "videos": plan["videos"], "videos_left": plan["videos_left"], "size_bytes": plan["size_bytes"],
+                      "same_disk": plan["same_disk"]})
+    return {"plans": plans}
+
+
+@router.post("/twin-shows/merge")
+def twin_shows_merge(body: ShowMerge):
+    from curator.routes.scrape import _uuid
+    from curator.video import files, show_merge
+    from resonance import scan_queue
+    from resonance.errors import AppError
+
+    keep = str(_uuid(body.keep_id))
+    drops = [str(_uuid(drop)) for drop in body.drop_ids]
+    if not drops:
+        raise AppError("Pick the folder to merge", 400)
+    title = ""
+    for drop in drops:
+        title = show_merge.plan(keep, drop)["keep"]["title"]
+    dest = keep if body.remove_folder else keep + show_merge.KEEP_FOLDER
+    outcome = scan_queue.submit({"kind": "files", "op": "merge", "media": "show", "ids": drops, "dest": dest,
+                                 "label": f"Merge show folders: {title or 'show'}"})
+    if outcome == "duplicate":
+        raise AppError("That merge is already queued", 409)
+    return {"status": outcome, "files": files.status(include_log=False)}
+
+
 @router.get("/twin-artists/{artist_id}")
 def twin_artists(artist_id: str):
     from resonance import library

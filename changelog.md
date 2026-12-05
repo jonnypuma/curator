@@ -1,5 +1,46 @@
 # Changelog
 
+## v4.6.9 — 2026-12-05 — Merge for a show that sits in several folders
+
+- **Merge into this folder** is a new button on each folder in the *Same show in several folders* window (the
+  Duplicate pill of a show). The folder whose button you press stays, and the files of the other folder move into
+  it. A window first says how many files and videos move, how big they are, and what stays behind.
+- **Season folders are matched by number.** Episodes from `Season 1` land in `Season 01` when that is what the
+  folder that stays uses. Subtitles, .nfo files and artwork move with the videos.
+- **Nothing is overwritten.** A file whose name is already in the folder that stays is left where it is. When that
+  is a video, the old folder and its show stay in the library, and the window says so before you start.
+- **The old folder is deleted only when no video is left in it**, into the recycle bin when that is on. Untick the
+  box in the window to leave the folder on disk.
+- **Different disks work too.** Each file is copied, its size is checked, and only then is the original removed. That
+  takes a while for a big show, so the merge runs as a job in the Jobs panel and can be stopped.
+- Afterwards the folder that stays is read again, the old show leaves the library, and the players are asked to
+  clean and update. Episodes that moved come back as new episodes of the kept show.
+- This is for TV shows only. Movies have no merge.
+
+## v4.6.8 — 2026-12-05 — The release group is found in a file that is a copy
+
+- **A copy hid the release group.** `TV.show.S04E06.2160p.WEB.H265-PETRiFiED-xpost-Copy(1).mkv` gave no release
+  group at all, because the group is read from the very end of the name and `Copy(1)` sat there. The same happened
+  with `... (1)`, `... - Copy`, `... - Copy (2)` and a bracket tag such as `-GROUP[rarbg]`.
+- These tails are now dropped before the group is read, so all of them give **PETRiFiED**. A name with no group
+  (`Movie.2010.1080p.WEB-DL - Copy.mkv`) still gives none.
+- Other words that trail the group (`-GROUP-Obfuscated`) are still set in Settings, Files, in the list of words to
+  skip. `xpost` and `repost` are there by default.
+
+## v4.6.7 — 2026-12-05 — Disc sets are recognised from the tags first, folder names second
+
+- **A track's disc number** has always come from its disc tag first, then from the folder name, then from the file
+  name. That is unchanged.
+- **Which folders are the discs of one album** was decided by the folder names alone (CD1, Disc 2, Digital Media 01).
+  Folders with any other name were read as separate albums even when their tags said otherwise. The tags now decide
+  first: sibling folders whose tracks carry the same release (the same MusicBrainz release id, or the same album
+  title by the same artist) and each a different single disc number are the discs of one album, whatever the
+  folders are called. Folder names remain the fallback for files without a disc tag.
+- An album that is already read as one album across several subfolders stays one.
+- A folder that also holds other albums is never merged, so two albums next to each other stay two.
+- **How an existing split is put right.** The tags are read from the library, so discs that were indexed as
+  separate albums are joined by the scan after the one that indexed them. Nothing on disk changes.
+
 ## v4.6.6 — 2026-12-05 — Neutral defaults in the example files
 
 - `docker-compose.yml.example` falls back to `UTC` for the time zone and to user id 1000 when `.env` sets none, in

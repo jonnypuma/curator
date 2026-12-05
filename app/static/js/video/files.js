@@ -1,6 +1,7 @@
 // File jobs: rename, subtitle clean-up, extras layout and trailer downloads.
 
 const VIDEO_FILE_OPS = {
+    merge: { title: "Merge show folders", verb: "Merge", note: "The files of one show folder move into another folder of the same show." },
     rename: { title: "Rename files", verb: "Rename", note: "Files and folders are renamed from the patterns in Settings, Files. Sidecars (.nfo, artwork, subtitles) follow their video. Kodi is asked to clean and rescan afterwards." },
     extras: { title: "Organize extras", verb: "Move extras", note: "Extras inside a movie folder, or a show folder, are sorted into the layout chosen in Settings, Files. Episode files stay put. Movies that share a folder are left alone." },
     subtitles: { title: "Normalize subtitles", verb: "Normalize", note: "Text subtitles are converted to UTF-8 without BOM, sidecars are renamed to <video>.<language>[.forced][.sdh].<ext>, and duplicate subtitles are removed when that is switched on in Settings, Files." },
@@ -160,7 +161,9 @@ function applyVideoFiles(job) {
         notify(checking
             ? `${(VIDEO_FILE_OPS[job.op] || {}).title}: ${Number(result.changed) || 0} with errors, ${Number(result.skipped) || 0} OK${failed ? `, ${failed} failed` : ""}.`
             : `${(VIDEO_FILE_OPS[job.op] || {}).title || "File job"}: ${Number(result.changed) || 0} changed, ${Number(result.skipped) || 0} unchanged${failed ? `, ${failed} failed` : ""}.`, failed ? "error" : "info");
-        if (job.op === "move") {
+        if (job.op === "merge") {
+            if (state.media === "tv" && typeof loadVideo === "function") loadVideo("tv").catch((error) => notify(error.message, "error"));
+        } else if (job.op === "move") {
             if (state.media === "music" && state.artistId && typeof selectArtist === "function") selectArtist(state.artistId);
             else {
                 if (typeof renderVideoList === "function") renderVideoList();

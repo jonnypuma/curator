@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 OPS = {"rename": "Renaming", "subtitles": "Cleaning subtitles", "extras": "Sorting extras", "trailers": "Downloading trailers",
        "themes": "Downloading theme songs", "thumbs": "Generating episode thumbnails", "move": "Moving",
+       "merge": "Merging show folders",
        "origlang": "Switching to the original language", "integrity": "Checking file integrity (quick)",
        "integrity_full": "Checking file integrity (full)",
        "cleanfanart": "Replacing artwork",
@@ -127,6 +128,8 @@ def _check_op(op, kind):
         raise AppError("The original language is set on a movie, a show, a season or an episode", 400)
     if op == "move" and kind not in {"movie", "show", "artist"}:
         raise AppError("Move a movie, a whole show, or an artist. Seasons and episodes stay with their show.", 400)
+    if op == "merge" and kind != "show":
+        raise AppError("Only show folders are merged here", 400)
     if kind == "artist" and op != "move":
         raise AppError("An artist can only be moved to another music folder", 400)
 
@@ -217,6 +220,8 @@ def start(op, kind, ids, label=None, dest=None, players=None, art_types=None, fi
     _check_op(op, kind)
     if op == "move" and not dest:
         raise AppError("Pick a library folder", 400)
+    if op == "merge" and not dest:
+        raise AppError("Pick the show folder to keep", 400)
     from curator.video import split
 
     if scanner.running() or scrape.running() or split.running():
@@ -345,7 +350,7 @@ def _run(op, kind, ids, label, dest=None, send_players=None, art_types=None, fil
             _notify()
         players.close()
         if folders:
-            notify.request("video", folders=sorted(set(folders)), clean=op in ("rename", "extras", "move"),
+            notify.request("video", folders=sorted(set(folders)), clean=op in ("rename", "extras", "move", "merge"),
                            trigger=f"File job ({op})")
         final, message = ("cancelled", "Stopped") if _cancel.is_set() else ("done", "Finished")
     except Exception as exc:
@@ -426,6 +431,20 @@ def _unit(op, unit, cfg, log, dest=None):
         _bump(bool(folders))
         if folders:
             history.record("moved", str(unit[1]), "artist", dest, "Moved to another music folder")
+        return folders
+    if op == "merge":
+        from curator.video import local_extras, show_merge
+
+        keep_id = str(dest or "").replace(show_merge.KEEP_FOLDER, "")
+        folders = show_merge.apply_one(unit[1], dest, log, cancel=_cancel)
+        _bump(bool(folders))
+        if folders:
+            history.record("merged", store.title_of("tv_shows", keep_id) or "Show", "show", folders[0],
+                           f"Show folder {folders[-1]} merged into this one")
+            try:
+                local_extras.refresh_item("show", keep_id)
+            except Exception:
+                logger.exception("extras after a show merge")
         return folders
     if op == "move":
         from curator.video import relocate

@@ -1175,8 +1175,24 @@
                 <button type="button" class="btn-ghost" data-close="twin-modal">Close</button>
             </div>
             <div class="modal-body">
-                <p class="muted">These folders hold the same show. Delete removes a whole folder (to the recycle bin when it is on). Not duplicates hides the pill for that pair.</p>
+                <p class="muted">These folders hold the same show. Merge into this folder moves the files of the other folders into that one (the window after this one shows what moves). Delete removes a whole folder (to the recycle bin when it is on). Not duplicates hides the pill for that pair.</p>
                 <div id="twin-list"></div>
+            </div>
+        </div>
+    </div>
+    <div id="twin-merge-modal" class="modal modal-alert hidden" role="dialog" aria-modal="true" aria-labelledby="twin-merge-title">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="twin-merge-title">Merge show folders</h2>
+                <button type="button" class="btn-ghost" data-close="twin-merge-modal">Close</button>
+            </div>
+            <div class="modal-body">
+                <div id="twin-merge-lines"></div>
+                <label class="choice"><input type="checkbox" id="twin-merge-remove" checked> Delete the old folder when no video is left in it (to the recycle bin when it is on)</label>
+                <div class="job-actions">
+                    <button type="button" class="btn-ghost" data-close="twin-merge-modal">Cancel</button>
+                    <button type="button" id="twin-merge-confirm" data-action="twin-merge-confirm">Merge</button>
+                </div>
             </div>
         </div>
     </div>
