@@ -60,6 +60,42 @@ def genre_name(value):
     return text
 
 
+# MusicBrainz "tags" are free text that any user can add: genres, but also countries, languages, moods, notes to self
+# ("_private tag 1", "_edit") and the names of services. These are never genres.
+NOT_A_GENRE = frozenset({
+    "seen live", "favorites", "favourites", "favorite", "favourite", "my favorite", "my favourite",
+    "under 2000 listeners", "albums i own", "spotify", "english", "british", "american", "japanese", "japan",
+    "german", "french", "uk", "usa", "check", "owned",
+})
+
+
+def genre_tags(items, limit=8):
+    """The genre names in a MusicBrainz tag list, the most agreed on first.
+
+    Each tag carries the number of users who gave it. The list comes sorted by name, so taking the first few gave
+    "_private Tag 1, Ambient, Dissonant, English" for a band whose top tags are Drone and Doom Metal. A tag that does
+    not start with a letter or a digit, one voted down to nothing, and the words in NOT_A_GENRE are left out."""
+    found = []
+    for position, item in enumerate(items or []):
+        if not isinstance(item, dict):
+            continue
+        name = clean_text(item.get("name"))
+        if not name or not name[0].isalnum() or name.isdigit() or name.lower() in NOT_A_GENRE:
+            continue
+        try:
+            votes = int(item.get("count", 1))
+        except (TypeError, ValueError):
+            votes = 1
+        if votes <= 0:
+            continue
+        found.append((-votes, position, genre_label(name)))
+    names = []
+    for _votes, _position, label in sorted(found):
+        if label.lower() not in {existing.lower() for existing in names}:
+            names.append(label)
+    return names[:limit] if limit else names
+
+
 def genre_label(value):
     """Capitalize the first letter of each word in a genre name."""
     text = clean_text(value)

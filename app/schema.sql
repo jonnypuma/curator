@@ -1120,3 +1120,9 @@ CREATE INDEX IF NOT EXISTS artists_members_idx ON artists USING GIN (members jso
 ALTER TABLE albums ADD COLUMN IF NOT EXISTS credit JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE albums ADD COLUMN IF NOT EXISTS credit_text TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS albums_credit_idx ON albums USING GIN (credit jsonb_path_ops);
+
+-- v4.7.6: a MusicBrainz user tag that starts with an underscore ("_private tag 1", "_edit") was stored as a genre.
+UPDATE artists SET genres = ARRAY(SELECT g FROM unnest(genres) AS g WHERE left(g, 1) <> '_')
+WHERE EXISTS (SELECT 1 FROM unnest(genres) AS g WHERE left(g, 1) = '_');
+UPDATE albums SET genres = ARRAY(SELECT g FROM unnest(genres) AS g WHERE left(g, 1) <> '_')
+WHERE genres IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(genres) AS g WHERE left(g, 1) = '_');

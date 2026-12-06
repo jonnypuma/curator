@@ -18,7 +18,6 @@ from resonance.fields import (
     opt_uuid,
     opt_uuid_loose,
     release_type,
-    genre_label,
     title_with_type,
     title_without_type,
     year_from,
@@ -1871,14 +1870,9 @@ def _artist_type(release):
 
 
 def _genres(entity):
-    names = []
-    for key in ("genre-list", "tag-list"):
-        for item in entity.get(key) or []:
-            name = genre_label(item.get("name"))
-            if not name or name.isdigit() or name.lower() in {existing.lower() for existing in names}:
-                continue
-            names.append(name)
-    return names[:8]
+    from resonance.fields import genre_tags
+
+    return genre_tags((entity.get("genre-list") or []) + (entity.get("tag-list") or []))
 
 
 def _type_parts(group):

@@ -1694,11 +1694,18 @@ def write_artist_nfo(artist_id, fill=False):
     from resonance import nfo
     from resonance.settings import load as load_settings
 
-    filled = fill_blank_from_nfo("artist", artist_id) if fill else []
-
     artist = db.fetchone("SELECT * FROM artists WHERE id = %s", (artist_id,))
     if not artist:
         raise AppError("Artist not found", 404)
+    from resonance import collab
+
+    if collab.is_own_path(artist.get("path")):
+        # A collaboration that Curator lists from its albums' tags has no folder in the library, so there is nowhere
+        # for an artist.nfo that a player would read. What is saved for it lives in the database only.
+        return {"path": "", "changed": False, "filled": [], "no_folder": True, "artist": _artist_brief(artist)}
+    filled = fill_blank_from_nfo("artist", artist_id) if fill else []
+    if filled:
+        artist = db.fetchone("SELECT * FROM artists WHERE id = %s", (artist_id,))
     cfg = load_settings()
     payload = dict(artist)
     report = {}

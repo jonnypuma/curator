@@ -23,7 +23,8 @@ function switchInspector(name) {
         const artwork = state.inspector === "artist-art" || state.inspector === "album-art";
         save.classList.toggle("is-reserved", artwork);
         if (!artwork) {
-            if (state.inspector === "artist-nfo") save.textContent = "Save artist.nfo";
+            const folderless = state.artistDetail && state.artistDetail.artist && state.artistDetail.artist.own_folder === false;
+            if (state.inspector === "artist-nfo") save.textContent = folderless ? "Save artist info" : "Save artist.nfo";
             else if (state.inspector === "album-nfo") save.textContent = "Save album.nfo";
             else save.textContent = "Save tags";
         }

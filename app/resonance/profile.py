@@ -284,17 +284,7 @@ def _descriptors_by_priority(order, page, record, info=None):
     return style, mood
 
 
-_JUNK_TAGS = {
-    "seen live",
-    "favorites",
-    "favourites",
-    "favorite",
-    "favourite",
-    "my favorite",
-    "my favourite",
-    "under 2000 listeners",
-    "albums i own",
-}
+from resonance.fields import NOT_A_GENRE as _JUNK_TAGS  # noqa: E402
 
 
 def artist_fields(remote, record, info, mbid):
@@ -422,15 +412,16 @@ def _genre_names(remote, record, info):
 
     def add(value):
         label = genre_label(genre_name(value))
-        if not label or label.lower() in _JUNK_TAGS:
+        if not label or not label[0].isalnum() or label.lower() in _JUNK_TAGS:
             return
         if label.lower() in {existing.lower() for existing in names}:
             return
         names.append(label)
 
-    for item in (remote.get("genre-list") or []) + (remote.get("tag-list") or []):
-        if isinstance(item, dict):
-            add(item.get("name"))
+    from resonance.fields import genre_tags
+
+    for label in genre_tags((remote.get("genre-list") or []) + (remote.get("tag-list") or []), limit=0):
+        add(label)
     for part in _split_names(record.get("strGenre")):
         add(part)
     tags = (info.get("tags") or {}).get("tag") or []

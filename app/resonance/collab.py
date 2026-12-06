@@ -612,6 +612,11 @@ def refresh(artist_ids=None):
         name_folders_again()
     except Exception:
         logger.exception("naming artist folders again")
+    # An entry without a folder has no artist.nfo. One that an earlier version wrote into Curator's data folder is
+    # not a file any player reads, and its mark would show a "changed .nfo" pill for good.
+    root = own_root() + os.sep
+    db.execute("UPDATE artists SET has_nfo = FALSE, nfo_digest = NULL WHERE left(path, %s) = %s AND (has_nfo OR nfo_digest IS NOT NULL)",
+               (len(root), root))
     return changed + assign_albums()
 
 

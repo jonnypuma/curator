@@ -75,12 +75,12 @@ function renderArtist() {
             <div class="action-row">
                 <button type="button" data-action="scrape-artist">Find metadata</button>
                 <button type="button" data-action="artist-manual-search">Artist metadata manual search</button>
-                <button type="button" data-action="download-artist-art" ${libraryWritable(artist.path) ? "" : "disabled"}>Download missing artist artwork</button>
+                <button type="button" data-action="download-artist-art" ${libraryWritable(artist.path) && artist.own_folder !== false ? "" : `disabled${artist.own_folder === false ? ` title="This collaboration has no folder of its own. It shows the pictures of the member chosen above."` : ""}`}>Download missing artist artwork</button>
                 <button type="button" data-action="merge-with">Merge with…</button>
             </div>
             ${biographyBlock(artist)}
             <div class="action-row">
-                <button type="button" class="btn-ghost" data-action="write-artist-nfo">Write artist.nfo</button>
+                <button type="button" class="btn-ghost" data-action="write-artist-nfo" ${artist.own_folder === false ? `disabled title="This collaboration has no folder of its own, so there is no artist.nfo to write. What you save for it is kept in the database."` : ""}>Write artist.nfo</button>
                 <button type="button" class="btn-ghost" data-action="artwork" data-subject="artist">Swap thumb</button>
             </div>
             <h3>Discography</h3>

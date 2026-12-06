@@ -1,5 +1,25 @@
 # Changelog
 
+## v4.7.6 — 2026-12-06 — Genres from MusicBrainz are the ones most users agree on
+
+- **"_private Tag 1" as a genre.** An artist's genres come from MusicBrainz "tags", which are free text any user can
+  add: genres, but also countries, languages, notes to self and the names of services. MusicBrainz sends them sorted
+  by name and Curator kept the first eight, so Boris got "_private Tag 1, Ambient, Dissonant, Doom Metal, Drone,
+  Drone Metal, English, Experimental" although its top tags are Drone, Doom Metal and Sludge Metal.
+- **The tags are now taken by how many users gave them**, the most agreed on first. A tag that does not start with
+  a letter or a digit, one voted down to nothing, and words that are never a genre (English, Japanese, Spotify, seen
+  live) are left out. The same holds for the genres an album gets from its release.
+- **Why the middle and the right pane differed.** The middle pane shows the artist's genres, from the list above.
+  The right pane shows the genre tags in the album's files. They are two lists from two places. With this change an
+  artist's genres come out in the same order of agreement, so they match far more closely after the artist is
+  looked up again.
+- **No artist.nfo for a collaboration without a folder.** An entry Curator makes for a pairing has no folder in the
+  library, so there is no place for an artist.nfo that a player would read. Write artist.nfo and Download missing
+  artist artwork are greyed out on its page with the reason, the save button reads "Save artist info", and what you
+  save is kept in the database. A collaboration that has a folder of its own keeps its artist.nfo as before.
+- Genres that start with an underscore are taken out of the library at start-up. Other genres already stored stay
+  as they are until Find metadata is run on the artist again.
+
 ## v4.7.5 — 2026-12-06 — Collaborations: ids put back, far fewer entries, and Merge no longer renames folders
 
 This release repairs what 4.7.1 to 4.7.4 got wrong on a large library.
