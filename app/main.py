@@ -144,6 +144,13 @@ async def _startup(loop):
         except Exception:
             logger.exception("could not take trailers out of the movie list at start-up")
         try:
+            # Collaboration folders found from the album tags, so a library scanned by an older version has them at once.
+            from resonance import collab as _collab
+
+            await run_in_threadpool(_collab.refresh_quietly)
+        except Exception:
+            logger.exception("could not work out the collaboration folders at start-up")
+        try:
             from curator import disk
 
             disk.start_timer()

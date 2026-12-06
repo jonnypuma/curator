@@ -651,6 +651,11 @@ def scan(job_id, force=False, mode="incremental", roots=None, verbose=False, alb
             progress.log("Music library update was not queued.")
         if refresh_before is not None:
             scan_refresh.after_scan("music", roots, refresh_before, progress.log)
+        from resonance import collab
+
+        found = collab.refresh_quietly()
+        if found:
+            progress.log(f"Collaborations: {found} artist folder{'s' if found != 1 else ''} updated from the album tags.")
         progress.end_stage()
         return message
     finally:
@@ -1642,7 +1647,11 @@ def _folder_replaced(path):
 
 
 def _refresh_artist_name(artist_path):
-    """Use the album-artist tag when the user has not saved a name of their own."""
+    """Use the album-artist tag when the user has not saved a name of their own.
+
+    The name is the most common album artist among the albums that credit one artist. An album that credits several
+    (Bill Wells & Aidan Moffat, filed in the Bill Wells folder) does not name the folder, however many of them there
+    are. Only a folder where every album credits several artists takes its name from those."""
     db.execute(
         """
         UPDATE artists AS ar
@@ -1651,9 +1660,11 @@ def _refresh_artist_name(artist_path):
             SELECT name
             FROM (
                 SELECT albumartist AS name,
-                       ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC, albumartist) AS rank
+                       ROW_NUMBER() OVER (ORDER BY MIN(several) ASC, COUNT(*) DESC, albumartist) AS rank
                 FROM (
-                    SELECT MODE() WITHIN GROUP (ORDER BY BTRIM(tracks.tags->>'albumartist')) AS albumartist
+                    SELECT MODE() WITHIN GROUP (ORDER BY BTRIM(tracks.tags->>'albumartist')) AS albumartist,
+                           MAX(CASE WHEN position(';' in COALESCE(tracks.tags->>'musicbrainz_albumartistid', '')) > 0
+                                    THEN 1 ELSE 0 END) AS several
                     FROM tracks
                     JOIN albums ON albums.id = tracks.album_id
                     JOIN artists ON artists.id = albums.artist_id
@@ -2936,7 +2947,7 @@ def _fill_stored_mb_metadata(progress, roots, mode, album_ids):
             OR COALESCE(btrim(al.country), '') = ''
             OR COALESCE(btrim(al.release_status), '') = ''
             OR al.musicbrainz_release_group_id IS NULL
-            OR ar.musicbrainz_artist_id IS NULL
+            OR (ar.musicbrainz_artist_id IS NULL AND ar.members = '[]'::jsonb)
             OR EXISTS (
                 SELECT 1 FROM tracks t
                 WHERE t.album_id = al.id
@@ -3224,7 +3235,7 @@ _SCAN_ARTIST_LIMITS = (
 
 def _artist_gap_sql():
     parts = [_text_blank(column) for column in _ARTIST_LOOKUP_GAPS]
-    parts.append("musicbrainz_artist_id IS NULL")
+    parts.append("(musicbrainz_artist_id IS NULL AND members = '[]'::jsonb)")     # a collaboration has none to find
     parts.append("(COALESCE(genres_custom, FALSE) = FALSE AND COALESCE(genres_from_tags, TRUE) = TRUE)")
     parts.append(
         "("
@@ -3281,6 +3292,11 @@ def _with_skip(message, skipped):
 
 
 def _fill_missing_metadata(progress, roots, album_ids=None, skipped=None):
+    # Before any artist is looked up by name: a collaboration folder has no MusicBrainz artist to find, and a search
+    # for "A & B" returns a near match that is neither.
+    from resonance import collab
+
+    collab.refresh_quietly()
     """Fill blank biographies, artist.nfo fields, reviews, and album descriptors.
 
     album_ids limits the pass to those albums and their artists. None checks the whole library.
@@ -3515,6 +3531,10 @@ def _store_missing_artist(artist, found, longest=False):
             tuple(params),
         )
     mbid = opt_uuid_loose(fields.get("musicbrainz_artist_id"))
+    from resonance import collab
+
+    if collab.members(artist):
+        mbid = None          # a collaboration never takes a member's id as its own
     if mbid and not artist.get("musicbrainz_artist_id"):
         try:
             if db.artist_mbid_blocked(mbid, artist.get("name"), artist["id"]):

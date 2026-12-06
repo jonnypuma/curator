@@ -106,6 +106,12 @@ def scrape(artist_id, query=None, mbid=None):
     from resonance.settings import metadata_sources
 
     fields = artist_fields(remote, record, info, found_id)
+    from resonance import collab
+
+    member = None if (chosen or text) else collab.lead(artist)
+    if member:
+        # What was found describes one member. The pairing was not born or formed, and it has no id of its own.
+        fields = {key: value for key, value in fields.items() if key not in collab.IDENTITY_FIELDS}
     sources = []
     if remote:
         sources.append("MusicBrainz")
@@ -145,6 +151,7 @@ def scrape(artist_id, query=None, mbid=None):
         "fields": fields,
         "sources": sources,
         "artist_name": lookup_name,
+        "collaboration_member": (member or {}).get("name") or "",
     }
 
 
@@ -473,7 +480,10 @@ def _remote_by_name(name):
 
 
 def _remote_artist(artist):
-    mbid = artist.get("musicbrainz_artist_id")
+    from resonance import collab
+
+    # A collaboration has no MusicBrainz entry of its own: look up the member it takes its biography from.
+    mbid = artist.get("musicbrainz_artist_id") or collab.lead_id(artist)
     if mbid:
         try:
             return musicbrainz.get_artist(str(mbid))

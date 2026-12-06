@@ -59,10 +59,11 @@ function renderArtist() {
                     ${artistNameCell(artist)}
                     <button type="button" class="icon-btn" data-action="edit-artist-name" title="${state.artistNameEditing && state.artistNameId === artist.id ? "Save artist name" : "Edit artist name"}" aria-label="${state.artistNameEditing && state.artistNameId === artist.id ? "Save artist name" : "Edit artist name"}">${pencilIcon()}</button>
                 </div>
-                <span class="tag-pill">${escapeHtml(artist.type || "Artist")}</span>
+                <span class="tag-pill">${escapeHtml((artist.members || []).length ? "Collaboration" : artist.type || "Artist")}</span>
                 <p class="muted">${escapeHtml([formed, years].filter(Boolean).join(" · "))}</p>
-                <div class="link-row">${links || `<span class="muted">Find metadata to fill website, Discogs, and Wikipedia links.</span>`}</div>
+                <div class="link-row">${links || ((artist.members || []).length ? "" : `<span class="muted">Find metadata to fill website, Discogs, and Wikipedia links.</span>`)}</div>
                 ${artistChips(artist)}
+                ${artistCollabHtml(artist)}
                 ${artistAliasLine(artist)}
                 <div class="genre-row">${genres}</div>
             </div>

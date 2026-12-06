@@ -1583,6 +1583,15 @@ def _candidates(
     group_id = album.get("musicbrainz_release_group_id") if album else None
     artist_mbid = artist.get("musicbrainz_artist_id") if artist else None
     searched_artist = artist["name"] if artist and artist_name is None else (artist_name or "")
+    if artist and not artist_mbid and not album:
+        from resonance import collab
+
+        member = collab.lead(artist)
+        if member:
+            # Artist pictures of a collaboration folder are those of the member it takes them from.
+            artist_mbid = member["id"]
+            if artist_name is None and member.get("name"):
+                searched_artist = member["name"]
     searched_title = album["title"] if album and album_title is None else (album_title or "")
     if want_album and _provider_enabled("caa", cfg):
         if not release_id and not group_id and not extra_group_id:

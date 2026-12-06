@@ -5731,3 +5731,8 @@ button.tag-pill.is-busy .activity-spin {
 .why-body h3 { margin: 14px 0 4px; font-size: 0.95rem; }
 .why-body ul { margin: 0; padding-left: 18px; }
 .why-body li { margin: 3px 0; overflow-wrap: anywhere; }
+
+/* A collaboration folder's members, and a member's albums with others. */
+.collab-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.collab-lead { margin-left: 8px; font-size: 0.85rem; }
+.collab-lead select { margin-left: 4px; }

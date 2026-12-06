@@ -1617,6 +1617,13 @@ def artist_detail(artist_id):
             changes = ["missing"]
         stale = _clear_false_nfo("artists", artist["id"], artist.get("nfo_digest"), digest, changes)
     brief["nfo_stale"] = stale
+    from resonance import collab
+
+    try:
+        brief.update(collab.page_facts(artist))
+    except Exception:
+        logger.exception("collaboration facts for %s", artist.get("name"))
+        brief.update({"members": [], "with_others": [], "elsewhere": []})
     return {"artist": brief, "albums": [_album_brief(album) for album in albums]}
 
 

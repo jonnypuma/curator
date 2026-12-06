@@ -1,5 +1,48 @@
 # Changelog
 
+## v4.7.1 — 2026-12-06 — Collaboration folders: an artist folder for several artists
+
+- **What this is about.** A folder such as `Beth Orton & The Chemical Brothers` or `Robert Rich & Alio Die` never got
+  a MusicBrainz artist id, because MusicBrainz has no artist for most pairings. It has each artist, and the release
+  credits them all. Curator stored one id per artist folder, so these folders stayed "without an id" for good, were
+  looked up under the joint name at every metadata check, and got no artist artwork from the sources that need an id.
+- **A collaboration is recognised from its albums, wherever they sit.** A matched album already carries the ids of
+  every credited artist in its tags (`MUSICBRAINZ_ALBUMARTISTID`). Each album that credits two or more artists now
+  keeps that credit in the library. This covers both layouts: a folder of its own for the pairing, and the album
+  filed inside the first artist's folder (`Billy Bragg/Billy Bragg - Mermaid Avenue (1998)`, tagged Billy Bragg &
+  Wilco), which is where Lidarr puts it.
+- **An artist folder is a collaboration** when it has no id of its own and its matched albums all credit the same two
+  or more artists. An artist entry with no albums of its own, named exactly like the credit of albums that sit in
+  another folder ("Billy Bragg & Wilco"), is that collaboration too, and its page lists where those albums are.
+  Albums that are not matched yet say nothing either way, and a name is never split to guess members.
+- **Member names.** `ALBUMARTISTS` is empty in libraries tagged before Curator wrote it, so the names are taken from
+  whichever is there: `ALBUMARTISTS`, else `ARTISTS` on the tracks when it lines up with the ids, else the artist in
+  your library that has that id, else MusicBrainz, asked once per id and then stored.
+- **Nothing on disk changes.** No folder moves and no tag is rewritten. `ALBUMARTIST` keeps the credit as printed
+  ("Beth Orton & The Chemical Brothers"), `ALBUMARTISTS` and the ids keep the separate artists, as before.
+- **The artist page** shows "Collaboration of" with each member. A member that is in the library opens that artist,
+  one that is not opens MusicBrainz. On an artist's own page, "With others" lists every album that credits it together
+  with other artists and is not in its own folder, so Mermaid Avenue shows on Wilco's page and opens Billy Bragg's.
+- **Artwork and biography come from a member**, the first credited one unless you pick another in the box beside the
+  members. Find metadata and Download missing artist artwork then use that member. What describes one person or band
+  (born, formed, sort name, website, the id itself) is not copied onto the collaboration.
+- **No more false alarms.** A collaboration no longer counts as an artist that still needs its MusicBrainz id, so the
+  metadata step stops looking the joint name up, and matching an album no longer gives the folder the id of the first
+  credited artist.
+- **Names and ids in a different order.** Tags can list "Isobel Campbell; Bill Wells" beside the ids of Bill Wells and
+  then Isobel Campbell. Each name is now put on the right id by checking against the artists the library knows.
+- **A wrong id on a pairing's folder is taken off.** An old name search could give "Biosphere / Deathprod" the id of
+  some other artist called Biosphere. When a folder's albums all credit the same artists and its own id is not one
+  of them, MusicBrainz is asked once for that id's name. If it is not the folder's name the id goes and the folder
+  becomes a collaboration. A locked artist or a locked id is left alone, and so is the id when MusicBrainz does not
+  answer.
+- **An artist folder is no longer named after its collaboration albums.** The "Bill Wells" folder was called "Bill
+  Wells & Aidan Moffat" because two of its four albums carry that credit. The name now comes from the albums that
+  credit one artist. Only a folder where every album credits several artists is named after them. Names you saved
+  yourself stay. The next music scan puts existing names right.
+- Members are worked out at start-up, at the end of each music scan and when an album is matched. A folder that
+  later gets an id of its own (MusicBrainz does list some pairings as one artist) stops being a collaboration.
+
 ## v4.7.0 — 2026-12-06 — Merges keep episode state and settle clashes, batch merge, player health, Why?
 
 **Show folder merge**

@@ -13,6 +13,7 @@ from resonance.fields import (
     clean_text,
     join_artists,
     leading_int,
+    mbid_list,
     norm_name,
     opt_uuid,
     opt_uuid_loose,
@@ -807,6 +808,12 @@ def fill_stored_release(album_id):
         )
         filled += len(assignments)
     artist_mbid = _artist_id(release.get("artist-credit"))
+    if len(mbid_list(_artist_ids(release.get("artist-credit")))) > 1:
+        # Several credited artists: the folder is a collaboration and does not take the first one's id as its own.
+        artist_mbid = None
+        from resonance import collab
+
+        collab.refresh_quietly([artist["id"]])
     if artist_mbid and not artist.get("musicbrainz_artist_id"):
         try:
             if db.artist_mbid_blocked(artist_mbid, artist.get("name"), artist["id"]):

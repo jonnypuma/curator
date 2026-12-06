@@ -360,6 +360,20 @@ async def artist_candidates(artist_id: str, q: str = Query("")):
     return await run(work)
 
 
+@router.post("/api/artists/{artist_id}/collab-lead")
+async def set_collab_lead(artist_id: str, body: dict | None = JsonBody):
+    """Which member of a collaboration folder supplies its artwork and biography."""
+    payload = body_dict(body)
+
+    def work():
+        from resonance import collab
+
+        library.require_uuid(artist_id)
+        return cleaned(collab.set_lead(artist_id, library.require_uuid(payload.get("member_id"))))
+
+    return await run(work)
+
+
 @router.post("/api/artists/{artist_id}/merge-preview")
 async def preview_artist_merge(artist_id: str, body: dict | None = JsonBody):
     payload = body_dict(body)

@@ -1110,3 +1110,13 @@ CREATE TABLE IF NOT EXISTS left_out_files (
     allowed BOOLEAN NOT NULL DEFAULT FALSE,
     noted_at TIMESTAMP NOT NULL DEFAULT LOCALTIMESTAMP
 );
+
+-- v4.7.1: a collaboration folder (an artist with no MusicBrainz id whose albums all credit the same artists) keeps
+-- its members, and which of them supplies the artwork and the biography.
+ALTER TABLE artists ADD COLUMN IF NOT EXISTS members JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE artists ADD COLUMN IF NOT EXISTS art_member UUID;
+CREATE INDEX IF NOT EXISTS artists_members_idx ON artists USING GIN (members jsonb_path_ops);
+-- The artists an album's tags credit, when there are two or more, and the credit as printed ("Billy Bragg & Wilco").
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS credit JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS credit_text TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS albums_credit_idx ON albums USING GIN (credit jsonb_path_ops);
