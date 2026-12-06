@@ -1,5 +1,23 @@
 # Changelog
 
+## v4.7.2 — 2026-12-06 — The tags decide which artist a collaboration album is listed under
+
+- **An album that credits several artists is listed under that collaboration**, whatever folder its files are in.
+  The two "Bill Wells & Aidan Moffat" albums filed in the `Bill Wells` folder are now albums of the artist "Bill
+  Wells & Aidan Moffat", and Mermaid Avenue is an album of "Billy Bragg & Wilco". In 4.7.1 they stayed under the
+  artist of the folder and were only linked from the other artist's page.
+- **This is the same rule Curator already used for one artist.** An album has long been listed under the artist whose
+  MusicBrainz id is in its tags, not under the folder it happens to be in. That now holds for two or more ids too.
+  The files do not move and no tag is changed.
+- **A collaboration needs no folder.** When the library has a folder for the pairing ("Beth Orton & The Chemical
+  Brothers"), its albums are listed there. When it has none, Curator makes the artist entry itself, named with the
+  credit as printed. Its page says it has no folder of its own, and shows the pictures of the member it takes them
+  from. The entry goes away again when no album is listed under it.
+- **Both members' pages list those albums under "With others"**, and they open the collaboration.
+- **A folder that also holds other albums is not a collaboration.** `Bill Wells` holds Lemondale, which is his alone,
+  so the folder stays Bill Wells. An album without ids yet counts for this by its album artist tag.
+- Scans keep an album with its collaboration once that exists, so nothing flips back and forth.
+
 ## v4.7.1 — 2026-12-06 — Collaboration folders: an artist folder for several artists
 
 - **What this is about.** A folder such as `Beth Orton & The Chemical Brothers` or `Robert Rich & Alio Die` never got

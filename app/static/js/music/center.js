@@ -52,7 +52,7 @@ function renderArtist() {
                 ${showBadge ? `<span class="art-dim-badge hidden"></span>` : ""}
                 ${artist.assets && artist.assets.artistthumb ? `<button type="button" class="art-swap-bar" data-action="artwork" data-subject="artist" title="Swap artwork" aria-label="Swap artwork">Swap</button>` : ""}
             </div>
-            <button type="button" data-action="artist-move" ${libraryWritable(artist.path) ? "" : "disabled"}>Move…</button>
+            <button type="button" data-action="artist-move" ${libraryWritable(artist.path) && artist.own_folder !== false ? "" : `disabled title="${artist.own_folder === false ? "This collaboration has no folder of its own to move." : ""}"`}>Move…</button>
             </div>
             <div class="artist-copy info-copy">
                 <div class="artist-name-line info-name">
@@ -71,7 +71,7 @@ function renderArtist() {
         </div>
         </div>
         <div class="profile-body">
-            <p class="folder-line">Folder: ${escapeHtml(artist.path || "")}${libraryWritable(artist.path) ? "" : " · read-only"}</p>
+            <p class="folder-line">${(artist.members || []).length && artist.own_folder === false ? "No folder of its own: its albums are in the folders they were filed in. " : ""}Folder: ${escapeHtml(artist.path || "")}${libraryWritable(artist.path) ? "" : " · read-only"}</p>
             <div class="action-row">
                 <button type="button" data-action="scrape-artist">Find metadata</button>
                 <button type="button" data-action="artist-manual-search">Artist metadata manual search</button>

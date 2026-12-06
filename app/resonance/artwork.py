@@ -2421,6 +2421,17 @@ def _fanart_count(artist_id, directory):
 
 
 def artist_image(artist_id, asset_type):
+    """The artist's picture. A collaboration with none of its own shows that of the member it takes them from."""
+    found = _own_artist_image(artist_id, asset_type)
+    if found is not None:
+        return found
+    from resonance import collab
+
+    member = collab.lead_library_artist(artist_id)
+    return _own_artist_image(member, asset_type) if member else None
+
+
+def _own_artist_image(artist_id, asset_type):
     if asset_type not in {"artistthumb", "fanart", "clearlogo", "clearart", "banner", "landscape"}:
         raise AppError("Unknown artwork type", 404)
     row = db.fetchone(

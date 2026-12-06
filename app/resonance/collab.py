@@ -261,6 +261,120 @@ def refresh_albums(artist_ids=None):
     return changed
 
 
+def own_root():
+    """Where a collaboration that has no folder in the library keeps its row: a folder Curator owns, outside the
+    music folders, so no scan ever takes it for music or removes it."""
+    import os
+
+    from resonance.paths import data_dir
+
+    return os.path.join(data_dir(), "collaborations")
+
+
+def is_own_path(path):
+    import os
+
+    return os.path.normpath(str(path or "")).startswith(os.path.normpath(own_root()) + os.sep)
+
+
+def release_credit_ids(tracks):
+    """The album-artist ids every tagged file of a release agrees on, when there are two or more. Else ()."""
+    found = set()
+    for track in tracks or []:
+        raw = track.get("tags") if isinstance(track.get("tags"), dict) else None
+        if raw is None and isinstance(track.get("raw"), dict):
+            raw = track["raw"]
+        ids = tuple(mbid_list((raw or {}).get("musicbrainz_albumartistid")))
+        if ids:
+            found.add(ids)
+    if len(found) != 1:
+        return ()
+    ids = next(iter(found))
+    return ids if len(ids) >= 2 else ()
+
+
+def _homes(conn=None):
+    """Set of member ids -> the artist that is that collaboration. A real folder wins over one Curator made."""
+    sql = ("SELECT id::text AS id, path, members FROM artists "
+           "WHERE musicbrainz_artist_id IS NULL AND members <> '[]'::jsonb ORDER BY created_at")
+    rows = conn.execute(sql).fetchall() if conn is not None else db.fetchall(sql)
+    homes = {}
+    for row in rows:
+        key = frozenset(str(item.get("id")) for item in _as_list(row.get("members")) if isinstance(item, dict))
+        if len(key) < 2:
+            continue
+        if key not in homes or (is_own_path(homes[key][1]) and not is_own_path(row["path"])):
+            homes[key] = (row["id"], row["path"])
+    return {key: value[0] for key, value in homes.items()}
+
+
+def home_for(conn, ids):
+    """The artist a release with these album-artist ids is listed under, when that collaboration exists already."""
+    if len(ids or ()) < 2:
+        return None
+    return _homes(conn).get(frozenset(str(item) for item in ids))
+
+
+def assign_albums():
+    """List every album that credits several artists under the artist that is that collaboration.
+
+    This is the tags deciding, not the folder: "Bill Wells & Aidan Moffat" albums filed in the Bill Wells folder are
+    listed under Bill Wells & Aidan Moffat. The files stay where they are. A pairing with no folder of its own in
+    the library gets an artist entry kept in Curator's data folder. Returns how many albums or artists changed."""
+    import hashlib
+    import os
+
+    albums = db.fetchall(
+        "SELECT al.id::text AS id, al.artist_id::text AS artist_id, al.credit, al.credit_text FROM albums al "
+        "WHERE al.credit <> '[]'::jsonb ORDER BY al.created_at")
+    homes = _homes()
+    changed = 0
+    for album in albums:
+        credit = [item for item in _as_list(album.get("credit")) if isinstance(item, dict) and item.get("id")]
+        key = frozenset(str(item["id"]) for item in credit)
+        if len(key) < 2:
+            continue
+        home = homes.get(key)
+        if not home:
+            name = (album.get("credit_text") or " & ".join(item.get("name") or "" for item in credit)).strip() or "Collaboration"
+            path = os.path.join(own_root(), hashlib.sha1("|".join(sorted(key)).encode()).hexdigest()[:16])
+            try:
+                os.makedirs(path, exist_ok=True)
+            except OSError:
+                logger.info("could not make %s", path, exc_info=True)
+            row = db.fetchone(
+                "INSERT INTO artists (name, path, members) VALUES (%s, %s, %s::jsonb) "
+                "ON CONFLICT (path) DO UPDATE SET members = EXCLUDED.members, updated_at = NOW() RETURNING id::text AS id",
+                (name[:255], path, json.dumps(credit)))
+            home = homes[key] = row["id"]
+            changed += 1
+        if album["artist_id"] != home:
+            db.execute("UPDATE albums SET artist_id = %s, updated_at = NOW() WHERE id = %s", (home, album["id"]))
+            changed += 1
+    # An entry Curator made that no album is listed under any more has nothing left to show.
+    gone = db.fetchall(
+        "DELETE FROM artists ar WHERE left(ar.path, %s) = %s AND NOT EXISTS (SELECT 1 FROM albums al WHERE al.artist_id = ar.id) "
+        "RETURNING ar.path", (len(own_root()) + 1, own_root() + os.sep))
+    for row in gone:
+        try:
+            if is_own_path(row["path"]) and os.path.isdir(row["path"]) and not os.listdir(row["path"]):
+                os.rmdir(row["path"])
+        except OSError:
+            pass
+    return changed + len(gone)
+
+
+def lead_library_artist(artist_id):
+    """The library artist that is the lead member of this collaboration, for showing its pictures. None otherwise."""
+    artist = db.fetchone("SELECT id, musicbrainz_artist_id, members, art_member FROM artists WHERE id = %s", (artist_id,))
+    chosen = lead_id(artist)
+    if not chosen:
+        return None
+    row = db.fetchone("SELECT id FROM artists WHERE musicbrainz_artist_id = %s AND id <> %s ORDER BY created_at LIMIT 1",
+                      (chosen, artist_id))
+    return row["id"] if row else None
+
+
 def _credits_by_name():
     """Printed credit (normalised) -> its members, for every credit the library's albums agree on.
 
@@ -297,22 +411,32 @@ def refresh(artist_ids=None):
         f"""
         SELECT DISTINCT ar.id::text AS artist_id, al.id::text AS album_id,
                t.tags->>'musicbrainz_albumartistid' AS ids, t.tags->>'albumartists' AS names,
-               t.tags->>'musicbrainz_artistid' AS track_ids, t.tags->>'artists' AS track_names
+               t.tags->>'musicbrainz_artistid' AS track_ids, t.tags->>'artists' AS track_names,
+               t.tags->>'albumartist' AS credit
         FROM artists ar JOIN albums al ON al.artist_id = ar.id JOIN tracks t ON t.album_id = al.id
         WHERE (ar.musicbrainz_artist_id IS NULL OR position(';' in COALESCE(t.tags->>'musicbrainz_albumartistid', '')) > 0) {scope}
         """,
         params,
     )
-    by_artist, named = {}, {}
+    from resonance.fields import norm_name as _norm
+
+    by_artist, named, said = {}, {}, {}
     library = library_names() if rows else {}
     for row in rows:
         ids = mbid_list(row.get("ids"))
         by_artist.setdefault(row["artist_id"], {}).setdefault(row["album_id"], []).append((ids, []))
+        if _norm(row.get("credit")):
+            said.setdefault(row["artist_id"], {}).setdefault(bool(ids), set()).add(_norm(row.get("credit")))
         # ALBUMARTISTS is often empty. ARTISTS names the same people on the tracks, so any list of names that lines
         # up with its list of ids says who an id is.
         note_names(named.setdefault(row["artist_id"], {}), ids, _split_names(row.get("names")), library)
         note_names(named[row["artist_id"]], mbid_list(row.get("track_ids")), _split_names(row.get("track_names")), library)
     found = {artist: with_names(agreed_members(albums), named.get(artist)) for artist, albums in by_artist.items()}
+    for artist, texts in said.items():
+        # An album with no ids yet still says who it is by: one credited to somebody else means this folder is not
+        # the pairing's own, it is a folder that also holds some of the pairing's albums.
+        if found.get(artist) and texts.get(False, set()) - texts.get(True, set()):
+            found[artist] = []
     _name_from_library(found)
     stored = db.fetchall(
         f"SELECT ar.id::text AS id, ar.name, ar.members, ar.musicbrainz_artist_id::text AS own, ar.locked, ar.locked_fields "
@@ -339,7 +463,7 @@ def refresh(artist_ids=None):
             continue
         db.execute("UPDATE artists SET members = %s::jsonb, updated_at = NOW() WHERE id = %s", (json.dumps(target), row["id"]))
         changed += 1
-    return changed
+    return changed + assign_albums()
 
 
 def _fill_names(wanted, current):
@@ -385,7 +509,8 @@ def page_facts(artist):
         )
         return {"members": [{"id": item["id"], "name": item.get("name") or "", "artist_id": library.get(str(item["id"])),
                              "lead": str(item["id"]) == chosen} for item in found],
-                "with_others": [], "elsewhere": [dict(row) for row in elsewhere]}
+                "with_others": [], "elsewhere": [dict(row) for row in elsewhere],
+                "own_folder": not is_own_path(artist.get("path"))}
     mbid = artist.get("musicbrainz_artist_id")
     if not mbid:
         return {"members": [], "with_others": [], "elsewhere": []}

@@ -1347,6 +1347,13 @@ def _scan_album(artist_id, artist_path, album_path, settings, mode, reread=False
             )
             if owner and not same_band_elsewhere:
                 artist_id = owner["id"]
+        else:
+            # Several credited artists: the album is listed under that collaboration, whatever folder it is in.
+            from resonance import collab
+
+            home = collab.home_for(conn, collab.release_credit_ids(collected))
+            if home:
+                artist_id = home
         review = None
         release_id = None
         release_group = _majority(tag_groups)
