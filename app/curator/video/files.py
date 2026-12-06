@@ -435,7 +435,7 @@ def _unit(op, unit, cfg, log, dest=None):
     if op == "merge":
         from curator.video import local_extras, show_merge
 
-        keep_id = str(dest or "").replace(show_merge.KEEP_FOLDER, "")
+        keep_id = str(dest or "").split("|")[0]
         folders = show_merge.apply_one(unit[1], dest, log, cancel=_cancel)
         _bump(bool(folders))
         if folders:

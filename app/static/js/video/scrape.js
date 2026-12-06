@@ -1527,6 +1527,9 @@ function onVideoMenu(event) {
         items.push(["match", matchLabel, !target.locked]);
     }
     items.push(["nfo", `Write .nfo${many}`, true]);
+    if (["movie", "show", "season", "episode"].includes(target.kind)) {
+        items.push(["why", "Why?…", count === 1, false, "Why this row is NEW or flagged Duplicate, which files were left out of it, and what was sent to the players for it."]);
+    }
     if (target.kind !== "season") items.push(["edit", "Edit…", count === 1 && !target.locked]);
     else items.push(["edit", "Edit season…", count === 1 && !target.locked]);
     if ((target.kind === "movie" || target.kind === "show" || target.kind === "episode") && count > 1) {
@@ -1687,6 +1690,7 @@ async function runVideoMenu(cmd) {
     if (cmd === "mediainfo") return refreshVideoMediaInfo(target.kind, target.ids);
     if (cmd === "tags") return openTagManager(target);
     if (cmd === "nfo") return writeVideoNfo(target.kind, target.ids);
+    if (cmd === "why") return runAction(() => openWhy(target.kind, target.ids[0]), "Looking it up…");
     if (cmd === "lock" || cmd === "unlock") return setVideoLock(target.kind, target.ids, cmd === "lock");
     if (cmd.startsWith("status-")) {
         const status = cmd.slice(7);

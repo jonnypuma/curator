@@ -106,6 +106,14 @@ class ShowPair(BaseModel):
     right_id: str
 
 
+# Before the route that takes a show id, or "groups" would be read as one.
+@router.get("/twin-shows/groups")
+def twin_shows_groups():
+    from curator.video import show_merge
+
+    return {"groups": show_merge.groups()}
+
+
 @router.get("/twin-shows/{show_id}")
 def twin_shows(show_id: str):
     from curator.routes.scrape import _uuid
@@ -130,10 +138,26 @@ def twin_shows_restore(body: ShowPair):
     return copies.restore_shows(str(_uuid(body.left_id)), str(_uuid(body.right_id)))
 
 
+@router.get("/why/{kind}/{item_id}")
+def why_row(kind: str, item_id: str):
+    """Why this row has its status and its pills, and what was sent to the players for it."""
+    from curator import why
+    from curator.routes.scrape import _uuid
+
+    return why.explain(kind, str(_uuid(item_id)))
+
+
 class ShowMerge(BaseModel):
     keep_id: str
     drop_ids: list[str]
     remove_folder: bool = True
+    clashes: str = "leave"
+
+
+class ShowMergeAll(BaseModel):
+    groups: list[ShowMerge]
+    remove_folder: bool = True
+    clashes: str = "leave"
 
 
 @router.post("/twin-shows/merge-preview")
@@ -142,35 +166,48 @@ def twin_shows_merge_preview(body: ShowMerge):
     from curator.video import show_merge
 
     keep = str(_uuid(body.keep_id))
-    plans = []
-    for drop in body.drop_ids:
-        plan = show_merge.plan(keep, str(_uuid(drop)))
-        plans.append({"keep": plan["keep"], "drop": plan["drop"], "lines": plan["lines"], "files": len(plan["moves"]),
-                      "videos": plan["videos"], "videos_left": plan["videos_left"], "size_bytes": plan["size_bytes"],
-                      "same_disk": plan["same_disk"]})
-    return {"plans": plans}
+    return {"plans": [show_merge.summary(show_merge.plan(keep, str(_uuid(drop)))) for drop in body.drop_ids]}
 
 
-@router.post("/twin-shows/merge")
-def twin_shows_merge(body: ShowMerge):
+def _queue_show_merge(keep_id, drop_ids, remove_folder, clashes):
+    """Check and queue one merge. Returns started, queued or duplicate."""
     from curator.routes.scrape import _uuid
-    from curator.video import files, show_merge
+    from curator.video import show_merge
     from resonance import scan_queue
-    from resonance.errors import AppError
 
-    keep = str(_uuid(body.keep_id))
-    drops = [str(_uuid(drop)) for drop in body.drop_ids]
+    keep = str(_uuid(keep_id))
+    drops = [str(_uuid(drop)) for drop in drop_ids]
     if not drops:
         raise AppError("Pick the folder to merge", 400)
     title = ""
     for drop in drops:
         title = show_merge.plan(keep, drop)["keep"]["title"]
-    dest = keep if body.remove_folder else keep + show_merge.KEEP_FOLDER
-    outcome = scan_queue.submit({"kind": "files", "op": "merge", "media": "show", "ids": drops, "dest": dest,
-                                 "label": f"Merge show folders: {title or 'show'}"})
+    dest = keep + ("" if remove_folder else show_merge.KEEP_FOLDER) + (show_merge.BEST if clashes == "best" else "")
+    return scan_queue.submit({"kind": "files", "op": "merge", "media": "show", "ids": drops, "dest": dest,
+                              "label": f"Merge show folders: {title or 'show'}"})
+
+
+@router.post("/twin-shows/merge")
+def twin_shows_merge(body: ShowMerge):
+    from curator.video import files
+
+    outcome = _queue_show_merge(body.keep_id, body.drop_ids, body.remove_folder, body.clashes)
     if outcome == "duplicate":
         raise AppError("That merge is already queued", 409)
     return {"status": outcome, "files": files.status(include_log=False)}
+
+
+@router.post("/twin-shows/merge-all")
+def twin_shows_merge_all(body: ShowMergeAll):
+    """Queue one merge per show. A show that cannot be merged is reported and the others still go."""
+    queued, errors = 0, []
+    for group in body.groups:
+        try:
+            if _queue_show_merge(group.keep_id, group.drop_ids, body.remove_folder, body.clashes) != "duplicate":
+                queued += 1
+        except AppError as exc:
+            errors.append(str(exc))
+    return {"queued": queued, "errors": errors}
 
 
 @router.get("/twin-artists/{artist_id}")

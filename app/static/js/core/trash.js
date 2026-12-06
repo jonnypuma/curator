@@ -21,7 +21,7 @@ function trashItems() {
 }
 
 // What the search box, the type choice and the clicked column heading leave, in that order.
-const TRASH_KINDS = { video: "Video", episode: "Episode", set: "Movie set", musicvideo: "Music video", album: "Album",
+const TRASH_KINDS = { video: "Video", episode: "Episode", show: "Show folder", set: "Movie set", musicvideo: "Music video", album: "Album",
     artist: "Artist", track: "Track", artwork: "Artwork", subtitle: "Subtitle", orphan: "Orphan file" };
 const TRASH_SORTS = {
     item: (item) => String(item.label || "").toLowerCase(),

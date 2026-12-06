@@ -33,6 +33,40 @@ _stop = threading.Event()
 _wake = {player: threading.Event() for player in PLAYERS}
 _abort = {player: threading.Event() for player in PLAYERS}
 _clean_due = {player: False for player in PLAYERS}
+_unwell = {player: 0.0 for player in PLAYERS}      # when a player last failed its health check; 0 while it is well
+HEALTH_RECHECK = 60
+
+
+class _Unwell(RuntimeError):
+    """The player answers no library question now, so the update was not sent."""
+
+
+def _health_problem(player):
+    try:
+        from curator import player_health
+
+        return player_health.problem(player, fresh=bool(_unwell.get(player)))
+    except Exception:
+        logger.exception("player health check")
+        return None
+
+
+def _recover(player):
+    """A player that was unwell is asked again once a minute. When it is well, what was held for it is queued again."""
+    import time as _time
+
+    if not _unwell.get(player) or _time.time() - _unwell[player] < HEALTH_RECHECK:
+        return
+    if _health_problem(player):
+        _unwell[player] = _time.time()
+        return
+    _unwell[player] = 0.0
+    again = retry_failed(player, held=True)
+    if again:
+        from curator import work_log
+
+        work_log.note("library", player, "", "", "", "noted",
+                      f"{_LABELS.get(player, player)} can read its library again: {again} held update{'s' if again != 1 else ''} queued once more.")
 _clean_tries = {player: 0 for player in PLAYERS}
 _bound = threading.local()
 _queued_for = threading.local()
@@ -723,7 +757,7 @@ FAILED_KEPT = 200
 RETRIED = "Retry of a failed update"
 
 
-def keep_failed(player, row, error):
+def keep_failed(player, row, error, held=False):
     """Leave a failed update in the queue as failed, with what went wrong, so it can be run again. The oldest ones
     beyond FAILED_KEPT per player are dropped."""
     from resonance import db
@@ -731,6 +765,10 @@ def keep_failed(player, row, error):
     payload = dict(row.get("payload") or {})
     payload["error"] = str(error or "")[:500]
     payload["tries"] = int(payload.get("tries") or 0) + 1
+    if held:
+        payload["held"] = True          # not sent at all: the player could not read its library
+    else:
+        payload.pop("held", None)
     db.execute(
         "UPDATE work_queue SET status = 'failed', started_at = NULL, payload = %s WHERE id = %s AND lane = 'library'",
         (Jsonb(payload), row["id"]),
@@ -767,7 +805,7 @@ def failed_snapshot():
     return found
 
 
-def retry_failed(player=None, ids=None, auto=False):
+def retry_failed(player=None, ids=None, auto=False, held=False):
     """Queue failed updates again: all of them, one player's, or the ones named. Returns how many.
 
     auto is the retry Curator does by itself when a player answers again. Each failed update gets that once; one that
@@ -785,7 +823,9 @@ def retry_failed(player=None, ids=None, auto=False):
             continue
         if wanted is not None and row["id"] not in wanted:
             continue
-        if auto and payload.get("auto_tried"):
+        if held and not payload.get("held"):
+            continue
+        if auto and payload.get("auto_tried") and not payload.get("held"):
             continue
         key = (row.get("kind"), payload.get("merge")) if payload.get("full") and payload.get("merge") else None
         if key and key in seen:
@@ -797,6 +837,7 @@ def retry_failed(player=None, ids=None, auto=False):
         if auto:
             payload["auto_tried"] = True
         payload.pop("error", None)
+        payload.pop("held", None)
         again.append((row["id"], row.get("kind"), payload))
     for row_id, _kind, payload in again:
         db.execute("UPDATE work_queue SET status = 'queued', started_at = NULL, payload = %s WHERE id = %s AND status = 'failed'",
@@ -928,6 +969,7 @@ def _worker_step(player):
             _wake[player].clear()
         return
     if not row:
+        _recover(player)
         _wake[player].wait(5)
         _wake[player].clear()
         return
@@ -947,10 +989,24 @@ def _finish_row(player, row):
     trips = (row.get("payload") or {}).get("journeys") or []
     journey.stage(trips, f"library:{player}", "running", "The player is updating its library")
     try:
+        ill = _health_problem(player)
+        if ill:
+            raise _Unwell(f"Not sent, and kept for a retry. {ill}")
         detail = _execute(player, row) or ""
     except Cancelled:
         stopped = True
         detail = "Cancelled"
+    except _Unwell as exc:
+        import time as _time
+
+        failed = exc
+        logger.warning("%s library update held: %s", player, exc)
+        from resonance.connections import note
+
+        note(player, str(exc))
+        if not _unwell.get(player):
+            _announce_failure(player)          # once, not for every update that waits behind this one
+        _unwell[player] = _time.time()
     except Exception as exc:
         failed = exc
         logger.exception("%s library update failed: %s", player, row.get("title"))
@@ -962,6 +1018,7 @@ def _finish_row(player, row):
         from resonance.connections import clear
 
         clear(player)
+        _unwell[player] = 0.0
     finally:
         try:
             from curator import work_log
@@ -1010,7 +1067,7 @@ def _finish_row(player, row):
             from resonance import db
 
             if failed and not stopped:
-                keep_failed(player, row, str(failed))
+                keep_failed(player, row, str(failed), held=isinstance(failed, _Unwell))
             else:
                 db.execute("DELETE FROM work_queue WHERE id = %s", (row["id"],))
         except Exception:

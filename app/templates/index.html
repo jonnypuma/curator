@@ -115,6 +115,8 @@
                     <button type="button" class="group-item" role="menuitem" data-action="tools-journeys">Follow imports</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-changes">What changed</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-leftout">Left out files</button>
+                    <button type="button" class="group-item" role="menuitem" data-action="tools-showmerge">Merge show folders</button>
+                    <button type="button" class="group-item" role="menuitem" data-action="tools-health">Player health</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-history">Activity history</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-disk">Disk space</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-orphans">Orphan report</button>
@@ -1180,6 +1182,30 @@
             </div>
         </div>
     </div>
+    <div id="twin-all-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="twin-all-title">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h2 id="twin-all-title">Merge show folders</h2>
+                <button type="button" class="btn-ghost" data-close="twin-all-modal">Close</button>
+            </div>
+            <div class="modal-body">
+                <p class="muted">Every show that sits in more than one folder. The folder with the most episodes stays and the files of the other folders move into it. Untick a show to leave it as it is. Nothing is overwritten, and a show's own Duplicate pill merges it the other way round.</p>
+                <p id="twin-all-summary" class="muted"></p>
+                <div id="twin-all-list"></div>
+                <label class="field">Videos that are in both folders
+                    <select id="twin-all-clashes">
+                        <option value="leave">Leave them in the old folder (nothing is deleted)</option>
+                        <option value="best">Keep the better copy of each and delete the other (to the recycle bin when it is on)</option>
+                    </select>
+                </label>
+                <label class="choice"><input type="checkbox" id="twin-all-remove" checked> Delete an old folder when no video is left in it (to the recycle bin when it is on)</label>
+                <div class="job-actions">
+                    <button type="button" class="btn-ghost" data-close="twin-all-modal">Cancel</button>
+                    <button type="button" id="twin-all-confirm" data-action="twin-all-confirm">Merge ticked shows</button>
+                </div>
+            </div>
+        </div>
+    </div>
     <div id="twin-merge-modal" class="modal modal-alert hidden" role="dialog" aria-modal="true" aria-labelledby="twin-merge-title">
         <div class="modal-content">
             <div class="modal-header">
@@ -1188,6 +1214,12 @@
             </div>
             <div class="modal-body">
                 <div id="twin-merge-lines"></div>
+                <label id="twin-merge-clash-row" class="field hidden">Videos that are in both folders
+                    <select id="twin-merge-clashes">
+                        <option value="leave">Leave them in the old folder (nothing is deleted)</option>
+                        <option value="best">Keep the better copy of each and delete the other (to the recycle bin when it is on)</option>
+                    </select>
+                </label>
                 <label class="choice"><input type="checkbox" id="twin-merge-remove" checked> Delete the old folder when no video is left in it (to the recycle bin when it is on)</label>
                 <div class="job-actions">
                     <button type="button" class="btn-ghost" data-close="twin-merge-modal">Cancel</button>
@@ -1239,6 +1271,28 @@
                     <button type="button" id="wishlist-search-all" class="btn-ghost" data-action="wishlist-search-all">Search shown</button>
                 </div>
                 <div id="wishlist-list"></div>
+            </div>
+        </div>
+    </div>
+    <div id="why-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="why-title">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h2 id="why-title">Why?</h2>
+                <button type="button" class="btn-ghost" data-close="why-modal">Close</button>
+            </div>
+            <div id="why-body" class="modal-body why-body"></div>
+        </div>
+    </div>
+    <div id="health-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="health-title">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h2 id="health-title">Player health</h2>
+                <button type="button" class="btn-ghost" data-close="health-modal">Close</button>
+            </div>
+            <div class="modal-body">
+                <p class="muted">Each player that is set up is asked one small question about its library. A player can answer and still be unable to update: Kodi does that while the MariaDB or MySQL server behind its library is down. Curator asks the same question before it sends an update. While a player has a problem its updates are kept, and they are sent by themselves once it is well again.</p>
+                <div class="job-actions"><button type="button" class="btn-ghost" data-action="health-refresh">Ask again</button></div>
+                <div id="health-list"></div>
             </div>
         </div>
     </div>
@@ -2020,7 +2074,7 @@
     {% for name in [
         'core/ui-sync', 'core/constants', 'core/state', 'core/events', 'core/api', 'music/library', 'core/scan',
         'music/tree', 'music/columns', 'music/center', 'music/editor', 'music/match', 'music/artwork', 'music/artist-actions',
-        'music/batch', 'core/settings', 'core/folders', 'core/settings-tabs', 'core/video-settings', 'core/pattern-builder', 'core/music-pattern-builder', 'video/subtitles-find', 'core/about', 'core/trash', 'core/orphans', 'core/disk', 'core/musicvideos', 'core/cleanup', 'core/activity-history', 'core/whats-changed', 'core/left-out', 'core/wishlist', 'core/twins', 'core/compare', 'core/journeys', 'core/tools-menu', 'core/imdb-data', 'core/outbound', 'core/panes', 'core/vgrid', 'core/restore', 'core/insights', 'core/automation', 'core/trakt', 'core/setup', 'core/actions', 'core/keyboard', 'core/jobs', 'music/tools', 'music/lyrics-editor',
+        'music/batch', 'core/settings', 'core/folders', 'core/settings-tabs', 'core/video-settings', 'core/pattern-builder', 'core/music-pattern-builder', 'video/subtitles-find', 'core/about', 'core/player-health', 'core/trash', 'core/orphans', 'core/disk', 'core/musicvideos', 'core/cleanup', 'core/activity-history', 'core/whats-changed', 'core/left-out', 'core/wishlist', 'core/twins', 'core/compare', 'core/journeys', 'core/tools-menu', 'core/imdb-data', 'core/outbound', 'core/panes', 'core/vgrid', 'core/restore', 'core/insights', 'core/automation', 'core/trakt', 'core/setup', 'core/actions', 'core/keyboard', 'core/jobs', 'music/tools', 'music/lyrics-editor',
         'core/layout', 'music/cells', 'core/menus', 'music/badges', 'core/palette', 'core/util',
         'core/media', 'video/common', 'video/duplicates', 'video/selection', 'video/scan', 'video/movies', 'video/sets', 'video/tv', 'video/edit', 'video/scrape', 'video/files', 'video/languages', 'video/tags', 'video/list-keys', 'video/sub_sync', 'video/view',
         'core/live', 'boot'

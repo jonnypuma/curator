@@ -464,6 +464,7 @@ async function onClick(event) {
     if (name.startsWith("tags-")) return onTagsAction(name, action);
     if (name.startsWith("trash-")) return onTrashAction(name, action);
     if (name.startsWith("leftout-")) return onLeftOutAction(name, action);
+    if (name.startsWith("health-")) return onHealthAction(name, action);
     if (name.startsWith("orphans-")) return onOrphansAction(name, action);
     if (name.startsWith("disk-")) return onDiskAction(name, action);
     if (name.startsWith("cleanup-")) return onCleanupAction(name);

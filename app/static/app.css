@@ -5718,3 +5718,16 @@ button.tag-pill.is-busy .activity-spin {
 .trash-sort { font: inherit; font-weight: 600; color: inherit; white-space: nowrap; }
 .trash-why { max-width: 320px; font-size: 12px; overflow-wrap: anywhere; }
 .queue-failed-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--danger); }
+
+/* Show merge: the table of videos both folders hold, and the choice below it. */
+.compare-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin: 8px 0; }
+.compare-table th, .compare-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+#twin-merge-modal label.field, #twin-all-modal label.field { display: block; margin: 10px 0; font-size: 0.85rem; color: var(--text-muted); }
+#twin-merge-modal label.field select, #twin-all-modal label.field select { display: block; width: 100%; margin-top: 4px; }
+
+.health-ok { color: var(--success, #3fb950); font-weight: 600; }
+.health-bad { color: var(--danger, #f85149); font-weight: 600; }
+
+.why-body h3 { margin: 14px 0 4px; font-size: 0.95rem; }
+.why-body ul { margin: 0; padding-left: 18px; }
+.why-body li { margin: 3px 0; overflow-wrap: anywhere; }

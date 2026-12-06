@@ -328,6 +328,7 @@ def scan(job_id, force=False, mode="incremental", roots=None, verbose=False, alb
         _artist_workers = max(1, min(4, int(os.environ.get("CMM_ARTIST_WORKERS", "4").strip() or "4")))
 
         _cancelled = False
+        disc_sets_before = disc_set_folders(fresh=True)
 
         def _scan_one_artist(args):
             index, artist_path = args
@@ -404,6 +405,19 @@ def scan(job_id, force=False, mode="incremental", roots=None, verbose=False, alb
                             f"{name}: {len(album_paths)} albums, {stats['unchanged']} unchanged, {stats['changed']} changed/new"
                         )
                 progress.update(index, len(artist_dirs), f"Scanning {name}", "delta")
+        # Disc sets the tags show only now that their folders are indexed: read those artists once more, so the discs
+        # are one album when this scan ends and not after the next one.
+        for artist_path in _artists_with_new_disc_sets(seen_artists, disc_sets_before):
+            try:
+                artist_id, album_paths, album_errors, stats, _album_failures = _scan_artist(artist_path, settings, "full", progress)
+            except Exception:
+                logger.exception("joining the discs of %s", artist_path)
+                continue
+            if not artist_id:
+                continue
+            seen_albums = [path for path in seen_albums if not _under(path, artist_path)] + list(album_paths)
+            lookup_ids.extend(stats.get("lookup_ids") or [])
+            progress.log(f"{os.path.basename(artist_path)}: discs joined into one album from their tags")
         if mode == "incremental":
             progress.log(
                 f"Incremental: {len(lookup_ids)} albums to check. {skipped_albums} albums were left unchanged.",
@@ -2308,6 +2322,20 @@ def disc_set_folders(fresh=False):
     return paths
 
 
+def _under(path, folder):
+    """True when path is folder or inside it."""
+    path, folder = os.path.normpath(path), os.path.normpath(folder)
+    return path == folder or path.startswith(folder + os.sep)
+
+
+def _artists_with_new_disc_sets(artist_paths, before):
+    """The artist folders that hold a disc set the tags did not show before this scan indexed it."""
+    fresh = disc_set_folders(fresh=True) - set(before or ())
+    if not fresh:
+        return []
+    return [artist for artist in artist_paths if any(_under(folder, artist) for folder in fresh)]
+
+
 def _is_disc_set(path):
     return os.path.normpath(path) in disc_set_folders()
 
@@ -2389,7 +2417,7 @@ def _collect_nested(directory, disc_hint, mode, depth):
         path = os.path.join(directory, name)
         if not os.path.isdir(path):
             continue
-        match = DISC_RE.search(name)
+        match = DISC_ONLY.match(name) or DISC_RE.search(name)
         if match:
             nested = _collect_nested(path, int(match.group(1)), mode, depth - 1)
         elif _audio_files(path):

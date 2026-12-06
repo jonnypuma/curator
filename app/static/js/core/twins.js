@@ -97,13 +97,26 @@ async function openTwinMerge(keepId) {
     if (!drops.length) return;
     const data = await api("/api/v1/twin-shows/merge-preview", { method: "POST", body: { keep_id: keepId, drop_ids: drops } });
     state.twins.merge = { keep: keepId, drops };
-    document.getElementById("twin-merge-lines").innerHTML = twinMergeHtml(data.plans || []);
+    const plans = data.plans || [];
+    document.getElementById("twin-merge-lines").innerHTML = twinMergeHtml(plans);
+    document.getElementById("twin-merge-clash-row").classList.toggle("hidden", !plans.some((plan) => (plan.clashes || []).length));
+    document.getElementById("twin-merge-clashes").value = "leave";
     document.getElementById("twin-merge-remove").checked = true;
     document.getElementById("twin-merge-modal").classList.remove("hidden");
 }
 
+// The videos both folders hold, with the copy that would win marked.
+function twinClashHtml(clashes) {
+    if (!(clashes || []).length) return "";
+    const mark = (text, wins) => `<td>${wins ? "<strong>" : ""}${escapeHtml(text || "")}${wins ? " (better)</strong>" : ""}</td>`;
+    const rows = clashes.slice(0, 40).map((clash) =>
+        `<tr><td>${escapeHtml(clash.name)}</td>${mark(clash.existing, clash.winner !== "incoming")}${mark(clash.incoming, clash.winner === "incoming")}</tr>`).join("");
+    const more = clashes.length > 40 ? `<p class="muted">And ${clashes.length - 40} more.</p>` : "";
+    return `<table class="compare-table"><thead><tr><th>In both folders</th><th>Folder that stays</th><th>Old folder</th></tr></thead><tbody>${rows}</tbody></table>${more}`;
+}
+
 function twinMergeHtml(plans) {
-    return plans.map((plan) => (plan.lines || []).map((line) => `<p>${escapeHtml(line)}</p>`).join("")).join("")
+    return plans.map((plan) => (plan.lines || []).map((line) => `<p>${escapeHtml(line)}</p>`).join("") + twinClashHtml(plan.clashes)).join("")
         || `<p class="muted">Nothing to merge.</p>`;
 }
 
@@ -111,11 +124,59 @@ async function confirmTwinMerge() {
     const merge = state.twins.merge;
     if (!merge) return;
     const remove = document.getElementById("twin-merge-remove").checked;
-    const data = await api("/api/v1/twin-shows/merge", { method: "POST", body: { keep_id: merge.keep, drop_ids: merge.drops, remove_folder: remove } });
+    const clashes = document.getElementById("twin-merge-clashes").value;
+    const data = await api("/api/v1/twin-shows/merge", { method: "POST", body: { keep_id: merge.keep, drop_ids: merge.drops, remove_folder: remove, clashes } });
     state.twins.merge = null;
     document.getElementById("twin-merge-modal").classList.add("hidden");
     document.getElementById("twin-modal").classList.add("hidden");
     notify(data.status === "queued" ? "Merge queued. It starts when the current library job finishes." : "Merge started. The show is read again when the files have moved.", "info");
+    if (typeof pollSystem === "function") pollSystem();
+}
+
+// Tools, Merge show folders: every show that sits in several folders, merged after one preview.
+async function openTwinAll() {
+    document.getElementById("twin-all-modal").classList.remove("hidden");
+    document.getElementById("twin-all-list").innerHTML = `<p class="muted">Looking for shows in several folders…</p>`;
+    document.getElementById("twin-all-summary").textContent = "";
+    const data = await api("/api/v1/twin-shows/groups");
+    state.twins.groups = data.groups || [];
+    renderTwinAll();
+}
+
+function twinGroupReady(group) {
+    return (group.drops || []).filter((drop) => !drop.error);
+}
+
+function renderTwinAll() {
+    const groups = state.twins.groups || [];
+    const ready = groups.filter((group) => twinGroupReady(group).length);
+    const files = ready.reduce((sum, group) => sum + twinGroupReady(group).reduce((n, drop) => n + (Number(drop.files) || 0), 0), 0);
+    const bytes = ready.reduce((sum, group) => sum + twinGroupReady(group).reduce((n, drop) => n + (Number(drop.size_bytes) || 0), 0), 0);
+    const clashes = ready.reduce((sum, group) => sum + twinGroupReady(group).reduce((n, drop) => n + (drop.clashes || []).length, 0), 0);
+    document.getElementById("twin-all-summary").textContent = groups.length
+        ? `${ready.length} show${ready.length === 1 ? "" : "s"} can be merged: ${files} file${files === 1 ? "" : "s"}, ${fmtSize(bytes)}${clashes ? `, ${clashes} video${clashes === 1 ? "" : "s"} in both folders` : ""}.`
+        : "";
+    document.getElementById("twin-all-confirm").disabled = !ready.length;
+    document.getElementById("twin-all-list").innerHTML = groups.map((group, index) => {
+        const can = twinGroupReady(group).length > 0;
+        const drops = (group.drops || []).map((drop) => drop.error
+            ? `<p class="muted">${escapeHtml(drop.path || "")}: cannot be merged. ${escapeHtml(drop.error)}</p>`
+            : `<p class="muted">From ${escapeHtml(drop.path || "")} (${Number(drop.episodes) || 0} episodes): ${Number(drop.files) || 0} files, ${Number(drop.videos) || 0} videos, ${fmtSize(drop.size_bytes)}${drop.same_disk ? "" : ", another disk"}${(drop.clashes || []).length ? `, ${drop.clashes.length} in both folders` : ""}</p>${twinClashHtml(drop.clashes)}`).join("");
+        return `<div class="ins-card ins-wide"><label class="choice"><input type="checkbox" class="twin-all-tick" data-index="${index}" ${can ? "checked" : "disabled"}> <strong>${escapeHtml(group.title || "Show")}</strong></label>`
+            + `<p>Stays: ${escapeHtml(group.keep.path || "")} (${Number(group.keep.episodes) || 0} episodes)</p>${drops}</div>`;
+    }).join("") || `<p class="muted">No show sits in more than one folder.</p>`;
+}
+
+async function confirmTwinAll() {
+    const groups = state.twins.groups || [];
+    const picked = [...document.querySelectorAll(".twin-all-tick:checked")].map((box) => groups[Number(box.dataset.index)]).filter(Boolean)
+        .map((group) => ({ keep_id: group.keep.id, drop_ids: twinGroupReady(group).map((drop) => drop.id) })).filter((group) => group.drop_ids.length);
+    if (!picked.length) return;
+    const data = await api("/api/v1/twin-shows/merge-all", { method: "POST", body: {
+        groups: picked, remove_folder: document.getElementById("twin-all-remove").checked, clashes: document.getElementById("twin-all-clashes").value } });
+    document.getElementById("twin-all-modal").classList.add("hidden");
+    (data.errors || []).slice(0, 3).forEach((error) => notify(error, "error"));
+    notify(`${Number(data.queued) || 0} merge${Number(data.queued) === 1 ? "" : "s"} queued. They run one after another in the Jobs panel.`, "info");
     if (typeof pollSystem === "function") pollSystem();
 }
 
@@ -234,6 +295,7 @@ function onTwinAction(name, action) {
     if (name === "twin-artists-merge") return runAction(() => mergeTwinArtist(action.dataset.id));
     if (name === "twin-merge") return runAction(() => openTwinMerge(action.dataset.id), "Working out what moves…");
     if (name === "twin-merge-confirm") return runAction(confirmTwinMerge);
+    if (name === "twin-all-confirm") return runAction(confirmTwinAll);
     if (name === "twin-dismiss") return runAction(() => dismissTwinShows(action.dataset.left, action.dataset.right));
     if (name === "twin-undo") return runAction(undoTwinShows);
     if (name === "twin-delete") return deleteTwinAsk(action.dataset.id);

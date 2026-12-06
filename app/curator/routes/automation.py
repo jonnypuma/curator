@@ -437,6 +437,14 @@ def queue_retry_library(body: LibraryRetry):
     return {"ok": True, "message": f"Queued again: {label}"}
 
 
+@router.get("/players/health")
+def players_health():
+    """Ask each player that is set up one small library question, now."""
+    from curator import player_health
+
+    return {"results": player_health.check_all()}
+
+
 class RetryFailed(BaseModel):
     ids: list[str] | None = None
 

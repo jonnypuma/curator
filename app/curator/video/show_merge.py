@@ -2,7 +2,8 @@
 
 Every file of the folder that goes away moves into the folder that stays, season folder by season folder. A file
 whose name is already there is never overwritten: it stays where it is. The old folder is deleted (into the recycle
-bin when it is on) only when no video is left in it. The library then reads the kept folder again.
+bin when it is on) only when no video is left in it. The episode rows of the moved files are pointed at the show
+that stays, so what the library knows about them (status, watched, metadata, locks) is kept.
 """
 from __future__ import annotations
 
@@ -15,7 +16,8 @@ from resonance import db
 from resonance.errors import AppError
 from resonance.paths import inside
 
-KEEP_FOLDER = "|keep-folder"
+KEEP_FOLDER = "|keep-folder"      # leave the emptied folder on disk
+BEST = "|best"                    # where both folders hold a file of the same name, keep the better one
 _SEASON = re.compile(r"^(?:season|series|staffel|saison|s)[ ._-]*(\d{1,4})$", re.I)
 _PART = ".curator-merge-part"
 
@@ -122,12 +124,45 @@ def _count(number, noun):
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
+def _file_rows(paths):
+    rows = db.fetchall(
+        "SELECT path, height, resolution, source_format, video_source, hdr_format, bitrate_mbps, size_bytes "
+        "FROM video_files WHERE path = ANY(%s)", (list(paths),)) if paths else []
+    return {row["path"]: dict(row) for row in rows}
+
+
+def _copy_label(row, size):
+    parts = [str(row.get("resolution") or "").strip(), str(row.get("source_format") or row.get("video_source") or "").strip(),
+             _gb(int(row.get("size_bytes") or size or 0))]
+    return ", ".join(part for part in parts if part)
+
+
+def rate_clashes(conflicts):
+    """Say for each video that is in both folders which copy is the better one (copies.score). A tie keeps the one
+    already in the folder that stays."""
+    from curator.video import copies
+
+    videos = [item for item in conflicts if item["video"]]
+    known = _file_rows([item["source"] for item in videos] + [item["target"] for item in videos])
+    for item in videos:
+        try:
+            there = os.path.getsize(item["target"])
+        except OSError:
+            there = 0
+        incoming = known.get(item["source"]) or {"size_bytes": item["size"]}
+        existing = known.get(item["target"]) or {"size_bytes": there}
+        item["winner"] = "incoming" if copies.score(incoming) > copies.score(existing) else "existing"
+        item["incoming"] = _copy_label(incoming, item["size"])
+        item["existing"] = _copy_label(existing, there)
+    return videos
+
+
 def plan(keep_id, drop_id):
     """What a merge would do, without changing anything."""
     keep, drop = _checked(keep_id, drop_id)
     moves, conflicts = plan_folders(keep["path"], drop["path"])
     videos = [item for item in moves if item["video"]]
-    held = [item for item in conflicts if item["video"]]
+    held = rate_clashes(conflicts)
     size = sum(item["size"] for item in moves)
     same_disk = _same_disk(keep["path"], drop["path"])
     lines = []
@@ -140,20 +175,28 @@ def plan(keep_id, drop_id):
     else:
         lines.append(f"No file will move: {drop['path']} holds nothing that {keep['path']} does not already have.")
     if held:
-        names = ", ".join(item["name"] for item in held[:6]) + (f", and {len(held) - 6} more" if len(held) > 6 else "")
-        lines.append(f"{_count(len(held), 'video')} already in the folder that stays under the same name, left in the old "
-                     f"folder so that nothing is overwritten: {names}.")
+        lines.append(f"{_count(len(held), 'video')} already in the folder that stays under the same name. Nothing is "
+                     f"overwritten: choose below what happens to them.")
     other = len(conflicts) - len(held)
     if other:
         lines.append(f"{_count(other, 'other file')} (artwork, .nfo) already in the folder that stays are not overwritten.")
-    if held:
-        lines.append("The old folder still holds videos after the merge, so it stays and stays in the library.")
     return {
-        "keep": {"id": keep["id"], "title": keep.get("title") or "", "path": keep["path"]},
-        "drop": {"id": drop["id"], "title": drop.get("title") or "", "path": drop["path"]},
+        "keep": {"id": keep["id"], "title": keep.get("title") or "", "path": keep["path"], "root": keep.get("root")},
+        "drop": {"id": drop["id"], "title": drop.get("title") or "", "path": drop["path"], "root": drop.get("root")},
         "moves": moves, "conflicts": conflicts, "videos": len(videos), "videos_left": len(held),
+        "clashes": [{"name": item["name"], "existing": item["existing"], "incoming": item["incoming"],
+                     "winner": item["winner"]} for item in held],
         "size_bytes": size, "same_disk": same_disk, "lines": lines,
     }
+
+
+def summary(todo):
+    """The part of a plan the page needs."""
+    return {"keep": {key: todo["keep"][key] for key in ("id", "title", "path")},
+            "drop": {key: todo["drop"][key] for key in ("id", "title", "path")},
+            "lines": todo["lines"], "files": len(todo["moves"]), "videos": todo["videos"],
+            "videos_left": todo["videos_left"], "clashes": todo["clashes"], "size_bytes": todo["size_bytes"],
+            "same_disk": todo["same_disk"]}
 
 
 def _move_file(source, target):
@@ -197,31 +240,145 @@ def videos_left(folder):
     return count
 
 
+def _mapped(value, moved):
+    """value with every moved path replaced, at any depth of a JSON value."""
+    if isinstance(value, str):
+        return moved.get(value, value)
+    if isinstance(value, list):
+        return [_mapped(item, moved) for item in value]
+    if isinstance(value, dict):
+        return {key: _mapped(item, moved) for key, item in value.items()}
+    return value
+
+
+def repoint(keep_id, drop_id, done):
+    """Point the library at the moved files and hand their episode rows to the show that stays.
+
+    done holds (old path, new path) of every moved file. An episode the kept show did not have (or had only as a
+    missing placeholder) moves over as it is, with its status, watched state, metadata and locks. An episode the kept
+    show already has a file for becomes a second copy of it. Returns how many episode rows moved over."""
+    import json
+
+    from curator.video.store_edits import _fold_episode
+
+    moved = dict(done)
+    if not moved:
+        return 0
+    olds, news = list(moved), list(moved.values())
+    adopted = 0
+    with db.transaction() as conn:
+        # Nothing was at the new paths before the move, so a file row or a copy row that names one is stale.
+        conn.execute("DELETE FROM video_files WHERE path = ANY(%s)", (news,))
+        conn.execute("DELETE FROM episode_copies WHERE path = ANY(%s)", (news,))
+        pairs = "unnest(%s::text[], %s::text[]) AS m(old, new)"
+        conn.execute(f"UPDATE video_files f SET path = m.new FROM {pairs} WHERE f.path = m.old", (olds, news))
+        conn.execute(f"UPDATE episode_copies c SET path = m.new FROM {pairs} WHERE c.path = m.old", (olds, news))
+        conn.execute(f"UPDATE tv_episodes e SET path = m.new FROM {pairs} WHERE e.show_id = %s AND e.path = m.old",
+                     (olds, news, drop_id))
+        conn.execute(f"UPDATE tv_episodes e SET nfo_path = m.new FROM {pairs} WHERE e.show_id = %s AND e.nfo_path = m.old",
+                     (olds, news, drop_id))
+        rows = conn.execute(
+            "SELECT e.id, e.season_number, e.episode_number, e.path, e.file_id, e.playcount, e.artwork, f.external_subtitles "
+            "FROM tv_episodes e LEFT JOIN video_files f ON f.id = e.file_id "
+            "WHERE e.show_id = %s AND NOT e.missing AND e.path = ANY(%s) ORDER BY e.season_number, e.episode_number",
+            (drop_id, news),
+        ).fetchall()
+        for row in rows:
+            art = _mapped(row["artwork"], moved)
+            if art != row["artwork"]:
+                conn.execute("UPDATE tv_episodes SET artwork = %s::jsonb WHERE id = %s", (json.dumps(art), row["id"]))
+            subs = _mapped(row["external_subtitles"], moved)
+            if row["file_id"] and subs != row["external_subtitles"]:
+                conn.execute("UPDATE video_files SET external_subtitles = %s::jsonb WHERE id = %s", (json.dumps(subs), row["file_id"]))
+            twin = conn.execute(
+                "SELECT id, missing, path FROM tv_episodes WHERE show_id = %s AND season_number = %s AND episode_number = %s",
+                (keep_id, row["season_number"], row["episode_number"]),
+            ).fetchone()
+            if twin and twin["missing"]:
+                conn.execute("DELETE FROM tv_episodes WHERE id = %s", (twin["id"],))
+                twin = None
+            if not twin:
+                season = conn.execute(
+                    "INSERT INTO tv_seasons (show_id, season_number) VALUES (%s, %s) "
+                    "ON CONFLICT (show_id, season_number) DO UPDATE SET updated_at = NOW() RETURNING id",
+                    (keep_id, row["season_number"]),
+                ).fetchone()
+                conn.execute("UPDATE tv_episodes SET show_id = %s, season_id = %s, updated_at = NOW() WHERE id = %s",
+                             (keep_id, season["id"], row["id"]))
+                adopted += 1
+                continue
+            conn.execute("UPDATE tv_episodes SET playcount = GREATEST(COALESCE(playcount, 0), %s), updated_at = NOW() WHERE id = %s",
+                         (int(row["playcount"] or 0), twin["id"]))
+            if twin["path"] == row["path"]:
+                # The better copy took the place of the kept show's file: that episode now has this file.
+                conn.execute("UPDATE tv_episodes SET file_id = %s WHERE id = %s", (row["file_id"], twin["id"]))
+                conn.execute("DELETE FROM tv_episodes WHERE id = %s", (row["id"],))
+            else:
+                _fold_episode(conn, row["id"], twin["id"])
+    return adopted
+
+
+def _settle_clashes(todo, title, log):
+    """Keep the better copy of each video that is in both folders. Returns the extra moves this makes."""
+    from resonance import trash
+
+    extra = []
+    for item in todo["conflicts"]:
+        if not item["video"]:
+            continue
+        if item.get("winner") == "incoming":
+            if not os.path.isfile(item["source"]) or not os.path.getsize(item["source"]):
+                log(f"{title}: {item['name']} left as it is, the copy that should replace it cannot be read")
+                continue
+            trash.discard(item["target"], kind="episode", reason="Show merge: replaced by the better copy from the other folder")
+            extra.append(item)
+            log(f"{title}: {item['name']} replaced by the better copy ({item['incoming']} over {item['existing']})")
+        else:
+            if not os.path.isfile(item["target"]) or not os.path.getsize(item["target"]):
+                log(f"{title}: {item['name']} left in the old folder, the copy that should stay cannot be read")
+                continue
+            trash.discard(item["source"], kind="episode", reason="Show merge: the folder that stays had the better copy")
+            log(f"{title}: {item['name']} deleted from the old folder, the folder that stays has the better copy "
+                f"({item['existing']} over {item['incoming']})")
+    return extra
+
+
 def apply_one(drop_id, dest, log, cancel=None):
     """Merge the show drop_id into the show named by dest. Returns the folders the players should read again."""
     from curator.video import scanner, store
 
-    remove_folder = not str(dest or "").endswith(KEEP_FOLDER)
-    keep_id = str(dest or "").replace(KEEP_FOLDER, "")
+    parts = str(dest or "").split("|")
+    keep_id, flags = parts[0], set(parts[1:])
+    remove_folder = KEEP_FOLDER.strip("|") not in flags
     todo = plan(keep_id, drop_id)
     keep, drop = todo["keep"], todo["drop"]
     title = keep["title"] or "Show"
     if not todo["same_disk"] and todo["size_bytes"] > shutil.disk_usage(keep["path"]).free * 0.95:
         raise AppError(f"Not enough free space in {keep['path']} for {_gb(todo['size_bytes'])}")
-    moved = 0
+    moves = list(todo["moves"])
+    if BEST.strip("|") in flags:
+        moves += _settle_clashes(todo, title, log)
+    done = []
     stopped = False
-    for item in todo["moves"]:
-        if cancel is not None and cancel.is_set():
-            stopped = True
-            break
-        _move_file(item["source"], item["target"])
-        moved += 1
-        if item["video"]:
-            log(f"{title}: moved {item['name']}")
-    log(f"{title}: {_count(moved, 'file')} moved from {drop['path']} into {keep['path']}")
+    try:
+        for item in moves:
+            if cancel is not None and cancel.is_set():
+                stopped = True
+                break
+            _move_file(item["source"], item["target"])
+            done.append((item["source"], item["target"]))
+            if item["video"]:
+                log(f"{title}: moved {item['name']}")
+    finally:
+        # Whatever did move is recorded, also when a later file failed.
+        try:
+            adopted = repoint(keep["id"], drop["id"], done)
+        except Exception as exc:
+            adopted = 0
+            log(f"{title}: the library rows could not be moved over ({exc}); the folder is read again instead")
+    log(f"{title}: {_count(len(done), 'file')} moved from {drop['path']} into {keep['path']}, "
+        f"{_count(adopted, 'episode')} kept {'its' if adopted == 1 else 'their'} status and watched marks")
     left = videos_left(drop["path"])
-    drop_root = (db.fetchone("SELECT root FROM tv_shows WHERE id = %s", (drop["id"],)) or {}).get("root")
-    keep_root = (db.fetchone("SELECT root FROM tv_shows WHERE id = %s", (keep["id"],)) or {}).get("root")
     if left:
         why = "the merge was stopped" if stopped else "the folder that stays already has files with those names"
         log(f"{title}: {_count(left, 'video')} still in {drop['path']} because {why}. That folder stays in the library.")
@@ -233,12 +390,57 @@ def apply_one(drop_id, dest, log, cancel=None):
             from resonance import trash
 
             try:
-                delete._guard(drop["path"], drop_root, "tv")
+                delete._guard(drop["path"], drop["root"], "tv")
                 trash.discard(drop["path"], kind="show", reason="Show folder left without videos after it was merged into another folder")
                 log(f"{title}: {drop['path']} removed, no video was left in it")
             except (AppError, OSError) as exc:
                 log(f"{title}: {drop['path']} could not be removed ({exc})")
-    scanner.run_targeted("tv", keep_root, [keep["path"]], held=True)
+    scanner.run_targeted("tv", keep["root"], [keep["path"]], held=True)
     if left:
-        scanner.run_targeted("tv", drop_root, [drop["path"]], held=True)
-    return [keep["path"], drop["path"]] if moved else []
+        scanner.run_targeted("tv", drop["root"], [drop["path"]], held=True)
+    return [keep["path"], drop["path"]] if done else []
+
+
+def groups():
+    """Every show that sits in several folders: the folder with the most episodes stays, the others merge into it."""
+    from curator.video import copies
+
+    twins = copies.show_twins()
+    seen, sets = set(), []
+    for show_id, others in twins.items():
+        if show_id in seen:
+            continue
+        members = {show_id, *others}
+        seen |= members
+        sets.append(members)
+    if not sets:
+        return []
+    rows = db.fetchall(
+        """
+        SELECT s.id::text AS id, s.title, s.year, s.path,
+               (SELECT count(*)::int FROM tv_episodes e WHERE e.show_id = s.id AND NOT e.missing) AS episodes,
+               (SELECT COALESCE(SUM(f.size_bytes), 0)::bigint FROM tv_episodes e JOIN video_files f ON f.id = e.file_id
+                 WHERE e.show_id = s.id) AS size_bytes
+        FROM tv_shows s WHERE s.id = ANY(%s::uuid[])
+        """,
+        ([item for members in sets for item in members],),
+    )
+    by_id = {row["id"]: dict(row) for row in rows}
+    found = []
+    for members in sets:
+        shows = sorted((by_id[item] for item in members if item in by_id),
+                       key=lambda row: (-int(row["episodes"] or 0), -int(row["size_bytes"] or 0), row["path"] or ""))
+        if len(shows) < 2:
+            continue
+        keep, drops = shows[0], []
+        for row in shows[1:]:
+            entry = {"id": row["id"], "path": row["path"], "episodes": row["episodes"]}
+            try:
+                entry.update(summary(plan(keep["id"], row["id"])))
+            except AppError as exc:
+                entry["error"] = str(exc)
+            drops.append(entry)
+        year = f" ({keep['year']})" if keep.get("year") else ""
+        found.append({"title": (keep.get("title") or "") + year,
+                      "keep": {"id": keep["id"], "path": keep["path"], "episodes": keep["episodes"]}, "drops": drops})
+    return sorted(found, key=lambda group: group["title"].lower())

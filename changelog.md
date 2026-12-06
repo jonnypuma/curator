@@ -1,5 +1,51 @@
 # Changelog
 
+## v4.7.0 — 2026-12-06 — Merges keep episode state and settle clashes, batch merge, player health, Why?
+
+**Show folder merge**
+
+- **Episodes keep what the library knew about them.** A merge used to remove the old show and read the kept folder
+  again, so the moved episodes came back as NEW and lost their status and watched marks. The episode rows are now
+  handed to the show that stays, with their status, watched state, metadata, locks and artwork. An episode the kept
+  show had only as a Missing placeholder takes that place. An episode it already has a file for becomes a second
+  file of that episode.
+- **Videos that are in both folders.** The merge window lists them in a table, with the resolution and size of each
+  copy and the better one marked (the same score the Duplicate windows use; a tie keeps the file that is already
+  there). You choose once for all of them: leave them in the old folder, which is the default and deletes nothing,
+  or keep the better copy of each and delete the other into the recycle bin. A copy is deleted only when the one
+  that stays can be read.
+- **Tools, Merge show folders** lists every show that sits in more than one folder. The folder with the most
+  episodes stays. Each show has a tick box, the same two choices apply to all, and the merges run one after another
+  in the Jobs panel. A show's own Duplicate pill still merges it the other way round.
+
+**Players**
+
+- **Tools, Player health** asks each player that is set up one small question about its library and says Well or
+  Problem with the reason. Kodi is asked twice, so "Kodi is not reachable" and "Kodi answers, but it cannot read its
+  library database" are told apart.
+- **The same question is asked before an update is sent.** While a player has a problem its updates are not sent.
+  They are kept as failed with that reason, one alert is shown instead of one per update, and the player is asked
+  again every minute. When it is well, the kept updates are sent by themselves.
+
+**Why?**
+
+- **Right-click a movie, show, season or episode, Why?…** One window says why the row is NEW or Missing, why it has
+  a Duplicate pill, which files in its folder were left out, what was sent to the players for it (with what
+  triggered it), and its lines from the activity history.
+
+**Music**
+
+- **`D1`, `D 2`, `d03`** are disc folders, as the whole folder name only.
+- **Discs the tags reveal are joined in the same scan.** Folders with free names whose tags say they are the discs
+  of one album were joined by the scan after the one that indexed them. The artist is now read once more at the end
+  of the same scan.
+
+**Also**
+
+- `real-service-checklist.md` in the project folder is a 20 line list to run once against the real players and
+  services after a rebuild, since the tests run without them.
+- A show folder in the recycle bin is labelled Show folder.
+
 ## v4.6.9 — 2026-12-05 — Merge for a show that sits in several folders
 
 - **Merge into this folder** is a new button on each folder in the *Same show in several folders* window (the

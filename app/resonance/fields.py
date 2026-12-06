@@ -162,7 +162,8 @@ def ascii_hyphen(value):
 # Without these a two-disc album in Digital Media1 and Digital Media2 was read as two albums that looked like copies.
 DISC_WORDS = (r"(?:cd|disc|disk|digital[ ._-]?media|media|medium|vinyl|\d+\\?\"?[ ._-]?vinyl|lp|cassette|tape|hybrid[ ._-]?sacd|sacd"
               r"|hdcd|cd-?r|enhanced[ ._-]?cd|dvd(?:-?audio|-?video)?|blu-?ray(?:[ ._-]?audio)?|minidisc|dat|usb)")
-DISC_FOLDER = re.compile(rf"^{DISC_WORDS}[ ._-]*0*(\d+)$", re.IGNORECASE)
+# A whole folder name may also be the short form D1 or D 2. Inside a longer name a lone d means nothing.
+DISC_FOLDER = re.compile(rf"^(?:{DISC_WORDS}|d)[ ._-]*0*(\d+)$", re.IGNORECASE)
 DISC_IN_NAME = re.compile(rf"{DISC_WORDS}[ ._-]*0*(\d+)", re.IGNORECASE)
 
 
