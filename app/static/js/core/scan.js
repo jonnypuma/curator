@@ -525,6 +525,7 @@ async function openScanReleasePrompt(wait) {
         const albumId = data.album_id || wait.album_id;
         state.scanPromptAlbum = albumId;
         state.candidates = search.candidates || [];
+        state.candidatesAlbum = albumId;
         state.localTracks = search.local_tracks || [];
         rememberSearchComparison(albumId, state.localTracks, state.candidates);
         paintReleaseSearch(albumId, search, true, data.label || wait.label);

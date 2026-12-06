@@ -1,5 +1,22 @@
 # Changelog
 
+## v4.7.3 — 2026-12-06 — A disc folder listed as an album is a disc of its album again
+
+- **What went wrong.** A two-disc release showed as three albums: the album itself with no tracks, and `CD1` and
+  `CD2` each as an album. An import of one disc folder could once be indexed as an album of its own. A scan of the
+  whole library puts that right, but only when it visits the folder, and a library fed by Lidarr imports may not
+  have had one since.
+- **It is now repaired from the library alone**, at start-up and whenever metadata is looked up. When every album
+  entry directly inside another album's folder has a disc name (CD1, Disc 2, Digital Media 01), their tracks go to
+  the album above and the entries go. Disc numbers stay as the tags gave them. Nothing on disk changes. A box set
+  whose folders are albums in their own right is left alone.
+- **Find metadata put files beside the wrong tracks.** The comparison lined files and release tracks up by
+  position, so with only disc 2 on disk its files sat beside the tracks of disc 1 and every row looked different. A
+  file now sits beside the track with the same title, else the same disc and track number. Only files whose tags
+  match nothing are lined up by position.
+- **Another album's releases no longer show inside a comparison.** When several albums were checked, the panel of
+  the album that happened to be open listed the releases last searched for some other album.
+
 ## v4.7.2 — 2026-12-06 — The tags decide which artist a collaboration album is listed under
 
 - **An album that credits several artists is listed under that collaboration**, whatever folder its files are in.

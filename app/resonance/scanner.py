@@ -2340,6 +2340,49 @@ def disc_set_folders(fresh=False):
     return paths
 
 
+def fold_disc_albums():
+    """Fold an album entry that is really a disc of the album above it back into that album. Returns how many.
+
+    An import of one disc folder (.../Album/CD1) could once be indexed as an album of its own, next to the album it is
+    a disc of, which was then left with no tracks. A full scan puts that right, but only when it visits the folder.
+    This does it from the library alone: when every album entry directly inside another album's folder has a disc
+    name (CD1, Disc 2, Digital Media 01), their tracks go to the album above and the entries go. Nothing on disk
+    changes, and the disc numbers of the tracks stay as their tags gave them."""
+    rows = db.fetchall(
+        """
+        SELECT c.id::text AS id, c.path, p.id::text AS parent
+        FROM albums c JOIN albums p ON p.path = regexp_replace(rtrim(c.path, '/'), '/[^/]+$', '')
+        WHERE p.id <> c.id
+        """
+    )
+    by_parent = {}
+    for row in rows:
+        by_parent.setdefault(row["parent"], []).append(row)
+    folded = 0
+    for parent, children in by_parent.items():
+        if not all(DISC_ONLY.match(os.path.basename(str(child["path"]).rstrip("/"))) for child in children):
+            continue          # a box set whose folders are albums in their own right
+        try:
+            with db.transaction() as conn:
+                for child in children:
+                    conn.execute("UPDATE tracks SET album_id = %s WHERE album_id = %s", (parent, child["id"]))
+                    conn.execute("DELETE FROM albums WHERE id = %s", (child["id"],))
+                conn.execute("UPDATE albums SET updated_at = NOW() WHERE id = %s", (parent,))
+            folded += len(children)
+        except Exception:
+            logger.exception("could not fold the disc folders of album %s", parent)
+            continue
+        try:
+            from resonance import completeness
+
+            completeness.recompute_album(parent)
+        except Exception:
+            logger.info("completeness after folding discs", exc_info=True)
+    if folded:
+        logger.info("%s disc folders that were listed as albums are discs of their album again", folded)
+    return folded
+
+
 def _under(path, folder):
     """True when path is folder or inside it."""
     path, folder = os.path.normpath(path), os.path.normpath(folder)
@@ -3303,6 +3346,10 @@ def _fill_missing_metadata(progress, roots, album_ids=None, skipped=None):
     # for "A & B" returns a near match that is neither.
     from resonance import collab
 
+    try:
+        fold_disc_albums()
+    except Exception:
+        logger.exception("folding disc folders into their albums")
     collab.refresh_quietly()
     """Fill blank biographies, artist.nfo fields, reviews, and album descriptors.
 

@@ -224,6 +224,7 @@ function paintReleaseSearch(albumId, data, prompting, label) {
     const host = document.getElementById("match-body");
     const search = data || {};
     state.candidates = search.candidates || [];
+    state.candidatesAlbum = albumId;
     state.localTracks = search.local_tracks || [];
     state.deezer = search.deezer;
     state.matchAlbumId = albumId;
@@ -493,7 +494,9 @@ function paintCompare(albumId, message) {
         panel.innerHTML = `<p class="muted compare-note">Loading the release tracks…</p>`;
         return;
     }
-    const single = state.album && state.album.album.id === albumId;
+    // The list of one album's own search. Without the second test a check of several albums showed, inside the panel
+    // of the album that happened to be open, the releases last searched for some other album.
+    const single = state.album && state.album.album.id === albumId && state.candidatesAlbum === albumId;
     const options = single
         ? state.candidates.map((item) => {
             const percent = matchPercent(item);
@@ -524,15 +527,44 @@ function markComparedCandidate(albumId) {
     });
 }
 
+// Which file goes beside which release track. The same title first, then the same disc and track number, and only
+// what is left by position. By position alone, the files of disc 2 sat beside the tracks of disc 1.
+function compareTrackPairs(localTracks, remoteTracks) {
+    const local = [...localTracks].sort(compareTrackOrder);
+    const remote = [...remoteTracks].sort(compareTrackOrder);
+    const title = (track) => String(track.title || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const number = (track) => `${Number(track.disc_number) || 1}-${Number(track.track_number) || 0}`;
+    const beside = new Array(remote.length).fill(null);
+    const placed = new Set();
+    const take = (test) => local.forEach((track, at) => {
+        if (placed.has(at)) return;
+        const spots = remote.map((item, spot) => spot).filter((spot) => !beside[spot] && test(track, remote[spot]));
+        const spot = spots.find((item) => number(remote[item]) === number(track));
+        const chosen = spot != null ? spot : spots.length === 1 ? spots[0] : null;
+        if (chosen == null) return;
+        beside[chosen] = track;
+        placed.add(at);
+    });
+    take((track, item) => title(track) && title(track) === title(item));
+    take((track, item) => number(track) === number(item));
+    const rest = local.filter((track, at) => !placed.has(at));
+    const pairs = remote.map((item, spot) => [beside[spot], item]);
+    // Files whose tags match nothing at all (no titles, no numbers) are lined up by position, as before.
+    if (!placed.size) pairs.forEach((pair) => { if (rest.length) pair[0] = rest.shift(); });
+    rest.forEach((track) => pairs.push([track, null]));
+    return pairs;
+}
+
 function compareTable(localTracks, remoteTracks) {
     const local = [...localTracks].sort(compareTrackOrder);
     const remote = [...remoteTracks].sort(compareTrackOrder);
     if (!local.length && !remote.length) return `<p class="muted compare-note">No tracks to compare.</p>`;
-    const count = Math.max(local.length, remote.length);
+    const pairs = compareTrackPairs(local, remote);
+    const count = pairs.length;
     const rows = [];
     for (let index = 0; index < count; index += 1) {
-        const left = local[index] || null;
-        const right = remote[index] || null;
+        const left = pairs[index][0];
+        const right = pairs[index][1];
         rows.push(`<div class="compare-file-row${tracksDiffer(left, right) ? " is-diff" : ""}"><div>${compareTrackCell(left, true)}</div><div>${compareTrackCell(right, false)}</div></div>`);
     }
     return `<div class="compare-files-head"><span>Files on disk</span><span>Selected release</span></div>${rows.join("")}`;

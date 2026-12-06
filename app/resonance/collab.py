@@ -467,9 +467,10 @@ def refresh(artist_ids=None):
 
 
 def _fill_names(wanted, current):
-    """wanted, with a name that is already stored kept where the tags give none."""
+    """wanted, with the name already stored for an id kept. Two albums can name one id differently ("X" on one,
+    "Beth Orton" on another), and without this the stored name would change from one run to the next."""
     known = {str(item.get("id")): item.get("name") or "" for item in current or [] if isinstance(item, dict)}
-    return [{"id": item["id"], "name": item.get("name") or known.get(item["id"], "")} for item in wanted]
+    return [{"id": item["id"], "name": known.get(str(item["id"])) or item.get("name") or ""} for item in wanted]
 
 
 def refresh_quietly(artist_ids=None):

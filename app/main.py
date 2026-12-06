@@ -147,6 +147,9 @@ async def _startup(loop):
             # Collaboration folders found from the album tags, so a library scanned by an older version has them at once.
             from resonance import collab as _collab
 
+            from resonance import scanner as _music_scanner
+
+            await run_in_threadpool(_music_scanner.fold_disc_albums)
             await run_in_threadpool(_collab.refresh_quietly)
         except Exception:
             logger.exception("could not work out the collaboration folders at start-up")
