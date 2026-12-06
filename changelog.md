@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.7.4 — 2026-12-06 — A Duplicate pill on an album always has a pair behind it
+
+- **The empty window.** Two albums matched to the same MusicBrainz release both get the Duplicate pill. The window
+  behind the pill left the pair out when the two did not look like the same edition (one has "Deluxe" in its folder
+  name, or they have different track counts), unless Settings, Music counts special releases as duplicates. So the
+  pill opened a window with nothing in it.
+- **The window now lists every pair the pill stands for.** Two albums on one release are shown whatever their
+  edition or track count. When they do not look like the same edition the reason says so, and that one of them may
+  be matched to the wrong release. From there: Fix the match of the wrong one, delete a real copy, or press Not
+  duplicates.
+- Pairs found by artist and title alone still follow the special-release setting, as before.
+
 ## v4.7.3 — 2026-12-06 — A disc folder listed as an album is a disc of its album again
 
 - **What went wrong.** A two-disc release showed as three albums: the album itself with no tracks, and `CD1` and

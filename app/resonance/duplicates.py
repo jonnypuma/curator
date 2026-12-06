@@ -120,7 +120,12 @@ def _release_pairs(listed, only=None):
     """Pairs of flagged albums that are copies by name or by MusicBrainz release, not yet listed. only limits the
     albums read to those ids (one album's possible copies)."""
     from resonance.fields import norm_name
-    from resonance.quality import same_release_kind
+    from resonance.quality import same_release_kind, special_pair
+
+    def type_bucket(row):
+        # The buckets the Duplicate mark itself is stored by (upgrade.py): the same MusicBrainz release and type.
+        kind = str(row.get("type") or "").strip().lower()
+        return kind if kind in {"single", "ep", "compilation", "live"} else "album"
 
     rows = db.fetchall(
         """
@@ -143,16 +148,30 @@ def _release_pairs(listed, only=None):
             by_release.setdefault(row["mbid"], []).append(row)
     wanted = []
     for reason, bucket in (("Same artist and title", by_name), ("Same MusicBrainz release", by_release)):
+        by_mbid = bucket is by_release
         for group in bucket.values():
             if len(group) < 2 or not any(item["duplicate_release"] for item in group):
                 continue
             for index, left in enumerate(group):
                 for right in group[index + 1:]:
                     key = frozenset((str(left["id"]), str(right["id"])))
-                    if key in seen or not same_release_kind(left, right, "duplicate"):        # a remix album is not a copy
+                    if key in seen:
                         continue
+                    if by_mbid:
+                        # Two albums matched to one MusicBrainz release carry the pill whatever their edition or
+                        # track count, so the window lists them too. Leaving them out gave a pill with nothing behind it.
+                        if type_bucket(left) != type_bucket(right):
+                            continue
+                        note = reason
+                        if special_pair(left, right):
+                            note += (". They do not look like the same edition (another track count, or only one is"
+                                     " a Deluxe or similar), so one of them may be matched to the wrong release")
+                    elif not same_release_kind(left, right, "duplicate"):        # a remix album is not a copy
+                        continue
+                    else:
+                        note = reason
                     seen.add(key)
-                    wanted.append((reason, left, right))
+                    wanted.append((note, left, right))
     if not wanted:
         return []
     ids = list({str(row["id"]) for _reason, left, right in wanted for row in (left, right)})
