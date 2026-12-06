@@ -1,5 +1,51 @@
 # Changelog
 
+## v4.7.5 — 2026-12-06 — Collaborations: ids put back, far fewer entries, and Merge no longer renames folders
+
+This release repairs what 4.7.1 to 4.7.4 got wrong on a large library.
+
+- **Artists lost their MusicBrainz id.** Those versions took the id off an artist folder when the folder looked like
+  a pairing's. The check read only the albums that credit several artists, so a real artist whose folder also holds
+  albums made with others (Death Cab for Cutie, Everything but the Girl, The Supremes) lost its id and was shown as
+  a collaboration. **An id is never taken off an artist now.** At start-up, an artist folder without an id gets the
+  id its own albums carry: every album in the folder that credits one artist must name the same one. An id that
+  another, differently named artist holds is not given out twice, and a locked artist is left alone. A folder that
+  holds only albums made with others has no album to read its id from and stays without one until you set it.
+- **Too many collaboration entries.** Every album whose tags carry two or more artist ids got an artist of its own,
+  which on a large library meant well over a thousand new entries, most of them one single with a guest. Now only a
+  credit that names its artists as equals counts ("Bill Wells & Aidan Moffat", "A / B", "A vs. B"). A guest credit
+  ("A feat. B", "A presents B") stays with A, and so does a credit printed as one artist alone. Albums that were
+  moved to an entry they should not be under go back to the artist of their folder, and empty entries go.
+- **A setting to switch it off.** Settings, Music, "List collaboration albums under an artist of their own". Off
+  leaves every album with the artist of its folder. Each artist's page still links to the albums it is credited on
+  under "With others". The change shows after the next start or music scan.
+- **Merge renamed album folders with (2).** Merging a collaboration entry into the artist whose folder already holds
+  its albums tried to move each album onto itself, found "a folder with that name" and renamed it. An album that is
+  already in the folder that stays is now left where it is. An entry Curator made for a collaboration can no longer
+  be merged at all: its albums follow their tags, so the merge would be undone at the next start.
+- **Write .nfo wiped values the file had and the database did not.** An artist.nfo or album.nfo is made from the
+  database, so a field the database had blank was written blank, even when the file held a value. A blank in the
+  database is not a decision to erase. Write .nfo, and the rewrite a scan does, now first take every such value from
+  the file into the database, and the write then keeps it. Where both have a value the database still wins. A locked
+  item or field is left alone, and the name and MusicBrainz id of an artist are never taken from a file. Saving an
+  edit still writes exactly what you entered, so a field you empty on purpose stays empty.
+- **Rewriting an .nfo dropped every tag Curator has no field for.** A file made by Kodi, by another tool or by hand
+  can hold a thumb, fanart, a path, an artist's album list or any custom tag. The artist.nfo and album.nfo were
+  written from scratch, so all of that went. Every top-level tag that Curator does not write itself is now carried
+  over from the old file as it is, with its children and attributes. This holds for every way the file is written.
+- **Every album under a collaboration showed a changed .nfo pill.** Its album.nfo was written when the album stood
+  under the artist of its folder, so the file names that artist and the library now names the collaboration. That
+  part of the file no longer counts as a change for these albums. When such a file is written, it carries the credit
+  as printed and the id of the first credited artist. Differences in the album's own fields still show.
+- **Keep on a changed .nfo field said "NFO file was not found".** Keeping an artist value from an album.nfo stored
+  the value and then read the artist's own artist.nfo again to update its mark. An artist without that file (always
+  so for a collaboration that has no folder) made that last step fail, so an error showed although the value had
+  been saved. A missing file there is no longer an error.
+- **An artist folder named after a collaboration** ("Bill Wells & Aidan Moffat" for the Bill Wells folder) gets its
+  name worked out again at start-up, not at its next scan. That stale name is what made the folder look like a
+  second copy of the collaboration. An artist with an id of its own and no album of its alone is named after its
+  folder.
+
 ## v4.7.4 — 2026-12-06 — A Duplicate pill on an album always has a pair behind it
 
 - **The empty window.** Two albums matched to the same MusicBrainz release both get the Duplicate pill. The window

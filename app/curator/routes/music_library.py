@@ -288,7 +288,7 @@ async def rename_artist(artist_id: str, body: dict | None = JsonBody):
 async def write_artist_nfo_route(artist_id: str):
     def work():
         library.require_uuid(artist_id)
-        return cleaned(library.write_artist_nfo(artist_id))
+        return cleaned(library.write_artist_nfo(artist_id, fill=True))
 
     return await run(work)
 
@@ -328,7 +328,7 @@ async def rename_album(album_id: str, body: dict | None = JsonBody):
 async def write_album_nfo_route(album_id: str):
     def work():
         library.require_uuid(album_id)
-        library.write_album_nfo(album_id)
+        library.write_album_nfo(album_id, fill=True)
         return cleaned(library.album_detail(album_id))
 
     return await run(work)

@@ -165,6 +165,8 @@ function renderSettings() {
             ${metaPriorityList(cfg, "biography", "Biography")}
             <label class="choice"><input type="checkbox" id="biography-longest" ${cfg.biography_longest !== false ? "checked" : ""}> Use the longest biography</label>
             <p class="muted">Every checked biography source is read. The longest text is kept, and a scan replaces a shorter biography you did not edit yourself. The list above still decides which sources are used, and it breaks a tie. Turn this off to keep the first source in that list that has a biography, and to leave a stored biography as it is.</p>
+            <label class="choice"><input type="checkbox" id="collab-artists" ${cfg.collab_artists !== false ? "checked" : ""}> List collaboration albums under an artist of their own</label>
+            <p class="muted">An album whose tags credit several artists as equals (Bill Wells &amp; Aidan Moffat, A / B, A vs. B) is listed under that pairing, whatever folder its files are in, and each artist's page links to it under With others. A guest credit (A feat. B, A presents B) stays with A. Turn this off to leave every album with the artist of its folder. The change shows after the next start or music scan. Files and tags are never changed.</p>
             ${metaPriorityList(cfg, "review", "Album review")}
             ${metaPriorityList(cfg, "descriptors", "Styles, moods, and themes")}
             <h4>Duplicates and upgrades</h4>
@@ -977,6 +979,8 @@ function rememberSettingsForm() {
     if (scanRewriteNfo) state.settings.scan_rewrite_nfo = scanRewriteNfo.checked;
     const longestBio = document.getElementById("biography-longest");
     if (longestBio) state.settings.biography_longest = longestBio.checked;
+    const collabArtists = document.getElementById("collab-artists");
+    if (collabArtists) state.settings.collab_artists = collabArtists.checked;
     const dupSpecial = document.getElementById("dup-count-special");
     if (dupSpecial) state.settings.dup_count_special_releases = dupSpecial.checked;
     const upgradeSpecial = document.getElementById("upgrade-count-special");

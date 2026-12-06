@@ -1458,6 +1458,61 @@ _ALBUM_FILE_KEYS = {
 }
 
 
+# Never filled from a file by itself: which artist this is. An id or a name from an album.nfo would make a
+# collaboration, or an artist whose id was cleared on purpose, into somebody else.
+_NOT_FILLED = {"artist": {"name", "musicbrainz_artist_id"}, "album": set()}
+
+
+def _nfo_blank(value):
+    if value is None:
+        return True
+    if isinstance(value, (list, tuple, set, dict)):
+        return not value
+    return not str(value).strip()
+
+
+def fill_blank_from_nfo(kind, item_id):
+    """Copy into the database every value the .nfo holds for a field the database has blank. Returns the labels.
+
+    Writing an .nfo makes the file from the database. A field the database did not have used to be written blank,
+    which wiped a value the file did have. A blank in the database is not a decision to erase: the file's value is
+    taken into the database first, and the write then keeps it. A locked item and a locked field are left alone, and
+    so are the fields that say which artist it is."""
+    try:
+        read = read_artist_nfo(item_id) if kind == "artist" else read_album_nfo(item_id)
+    except AppError:
+        return []          # there is no file yet, so nothing to lose
+    filled = []
+    for change in ((read or {}).get("diff") or {}).get("changes") or []:
+        target, row_id, field = change.get("kind"), change.get("id"), change.get("field")
+        columns = _MUSIC_KEEP.get(target) or {}
+        if not row_id or field not in columns or field in _NOT_FILLED.get(target, set()):
+            continue
+        if not _nfo_blank(change.get("database")) or _nfo_blank(change.get("file")):
+            continue
+        table = "artists" if target == "artist" else "albums"
+        row = db.fetchone(f"SELECT locked, locked_fields FROM {table} WHERE id = %s", (row_id,))
+        if not row or row.get("locked") or field in (row.get("locked_fields") or []):
+            continue
+        stored = _coerce_nfo_value(columns[field], change.get("file"))
+        if _nfo_blank(stored):
+            continue
+        try:
+            if columns[field] == "list":
+                db.execute(f"UPDATE {table} SET {field} = %s::text[], updated_at = NOW() WHERE id = %s", (db.text_array(stored), row_id))
+            elif target == "album" and field == "type":
+                db.execute("UPDATE albums SET type = %s::release_type, updated_at = NOW() WHERE id = %s", (stored, row_id))
+            else:
+                db.execute(f"UPDATE {table} SET {field} = %s, updated_at = NOW() WHERE id = %s", (stored, row_id))
+        except Exception:
+            logger.info("could not take %s from the .nfo into the database", field, exc_info=True)
+            continue
+        filled.append(change.get("label") or field)
+    if filled:
+        logger.info("%s %s: %s taken from the .nfo into the database before the file is written", kind, item_id, ", ".join(filled))
+    return filled
+
+
 def keep_music_field(kind, item_id, field, from_kind="", from_id=""):
     """Copy one album.nfo or artist.nfo value into the database and leave the file alone."""
     from resonance import nfo
@@ -1508,12 +1563,18 @@ def keep_music_field(kind, item_id, field, from_kind="", from_id=""):
             f"UPDATE {table} SET {field} = %s, updated_at = NOW() WHERE id = %s",
             (stored, item_id),
         )
-    if kind == "artist":
-        read_artist_nfo(item_id)
-    else:
-        read_album_nfo(item_id)
-    if source_kind == "album" and source_id and str(source_id) != str(item_id):
-        read_album_nfo(source_id)
+    # The value is stored. What follows only brings the "changed" marks up to date, by reading each file again. An
+    # artist value kept from an album.nfo belongs to an artist that may have no artist.nfo at all (always so for a
+    # collaboration without a folder): that used to raise "NFO file was not found" after the value had been saved.
+    for reader, target in ((read_artist_nfo if kind == "artist" else read_album_nfo, item_id),
+                           (read_album_nfo, source_id if source_kind == "album" and str(source_id) != str(item_id) else None)):
+        if not target:
+            continue
+        try:
+            reader(target)
+        except AppError as exc:
+            if getattr(exc, "status", None) != 404:          # only "there is no such file" is expected here
+                raise
     return {"ok": True}
 
 
@@ -1627,9 +1688,13 @@ def artist_detail(artist_id):
     return {"artist": brief, "albums": [_album_brief(album) for album in albums]}
 
 
-def write_artist_nfo(artist_id):
+def write_artist_nfo(artist_id, fill=False):
+    """fill: first take into the database what the file has and the database lacks (Write .nfo, and a scan's own
+    rewrite). An edit that has just emptied a field on purpose leaves it off, or the field could never be cleared."""
     from resonance import nfo
     from resonance.settings import load as load_settings
+
+    filled = fill_blank_from_nfo("artist", artist_id) if fill else []
 
     artist = db.fetchone("SELECT * FROM artists WHERE id = %s", (artist_id,))
     if not artist:
@@ -1645,7 +1710,7 @@ def write_artist_nfo(artist_id):
         f"UPDATE artists SET has_nfo = TRUE, nfo_digest = %s{stamp} WHERE id = %s",
         (nfo.artist_digest(payload), artist_id),
     )
-    return {"path": path, "changed": changed,
+    return {"path": path, "changed": changed, "filled": filled,
             "artist": _artist_brief(db.fetchone("SELECT * FROM artists WHERE id = %s", (artist_id,)))}
 
 
@@ -1874,6 +1939,9 @@ def merge_preview(keep_id, drop_id, move_folders=True, remove_empty=False):
     drop = db.fetchone("SELECT id, name, path FROM artists WHERE id = %s", (drop_id,))
     if not keep or not drop:
         raise AppError("Artist not found", 404)
+    from resonance import collab
+
+    collab.refuse_merge(keep, drop)
     albums = db.fetchall(
         "SELECT id, title, path FROM albums WHERE artist_id = %s ORDER BY path",
         (drop_id,),
@@ -1925,7 +1993,10 @@ def merge_plan(keep, drop, albums, move_folders=True, remove_empty=False, kept_a
         old = os.path.normpath(album.get("path") or "")
         title = album.get("title") or "Album"
         album_id = str(album.get("id") or "")
-        if not move_folders or same or (artist_root and os.path.normcase(old) == os.path.normcase(artist_root)):
+        # Already directly inside the folder that stays: there is nothing to move, and moving it onto itself would
+        # only find "a folder with that name" and rename it with (2).
+        in_place = bool(keep_path) and os.path.normcase(os.path.dirname(old)) == os.path.normcase(os.path.normpath(keep_path))
+        if not move_folders or same or in_place or (artist_root and os.path.normcase(old) == os.path.normcase(artist_root)):
             stays.append({"album_id": album_id, "title": title, "path": old})
             continue
         name = os.path.basename(old.rstrip(os.sep)) or "album"
@@ -2042,6 +2113,9 @@ def merge_artists(keep_id, drop_id, move_folders=True, remove_empty=False, folde
     drop = db.fetchone("SELECT * FROM artists WHERE id = %s", (drop_id,))
     if not keep or not drop:
         raise AppError("Artist not found", 404)
+    from resonance import collab
+
+    collab.refuse_merge(keep, drop)
     albums = db.fetchall("SELECT * FROM albums WHERE artist_id = %s ORDER BY path", (drop_id,))
     kept_albums = db.fetchall("SELECT id, title, path FROM albums WHERE artist_id = %s", (keep_id,))
     plan = merge_plan(
@@ -2344,9 +2418,12 @@ def save_artist_profile(artist_id, body):
     return detail
 
 
-def write_album_nfo(album_id):
+def write_album_nfo(album_id, fill=False):
+    """fill: see write_artist_nfo."""
     from resonance import nfo
     from resonance.settings import load as load_settings
+
+    filled = fill_blank_from_nfo("album", album_id) if fill else []
 
     album = db.fetchone("SELECT * FROM albums WHERE id = %s", (album_id,))
     if not album:
@@ -2366,7 +2443,7 @@ def write_album_nfo(album_id):
         f"UPDATE albums SET has_nfo = TRUE, nfo_digest = %s{stamp} WHERE id = %s",
         (nfo.album_digest(payload, tracks), album_id),
     )
-    return {"path": path, "changed": changed}
+    return {"path": path, "changed": changed, "filled": filled}
 
 
 _ALBUM_BATCH = ("type", "edition", "label", "country", "genres", "mood", "style", "theme", "release_status", "boxset")

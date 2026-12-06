@@ -118,6 +118,25 @@ def original_release_date(tracks, released):
     return ""
 
 
+def _credited(album, artist):
+    """The artists an album of a collaboration credits: from the album's own credit, else the artist's members.
+    Empty for an album of an artist with an id of its own."""
+    import json
+
+    if not artist or artist.get("musicbrainz_artist_id"):
+        return []
+    for value in ((album or {}).get("credit"), artist.get("members")):
+        if isinstance(value, str):
+            try:
+                value = json.loads(value or "[]")
+            except ValueError:
+                value = []
+        found = [item for item in value or [] if isinstance(item, dict) and item.get("id")]
+        if len(found) >= 2:
+            return found
+    return []
+
+
 def album_context(album, artist):
     """Album row plus the artist fields the album nfo is allowed to copy."""
     payload = dict(album or {})
@@ -125,6 +144,13 @@ def album_context(album, artist):
     payload["artist_name"] = artist.get("name") or payload.get("artist_name") or ""
     payload["artist_mbid"] = artist.get("musicbrainz_artist_id") or ""
     payload["artist_biography"] = artist.get("biography") or ""
+    members = _credited(album, artist)
+    if members:
+        # Listed under a collaboration, which has no MusicBrainz id of its own. The file names the credit as it is
+        # printed and carries the id of the first credited artist, the one a player can look up.
+        payload["collab"] = True
+        payload["artist_name"] = str((album or {}).get("credit_text") or "").strip() or payload["artist_name"]
+        payload["artist_mbid"] = str(members[0].get("id") or "")
     if payload.get("genres") is None:
         payload["genres"] = artist.get("genres") or []
         payload["genres_from_artist"] = True
@@ -380,6 +406,11 @@ def album_nfo_diff(text, album, tracks):
     album = album or {}
     fields, file, labels = [], {}, []
     for key, _tag, label in _ALBUM_FORM:
+        if album.get("collab") and key in _ALBUM_ARTIST_FIELDS:
+            # Who the file says the artist is. An album that Curator lists under a collaboration was written when it
+            # stood under the artist of its folder, so this part differs on every one of them. That alone is not a
+            # change to act on: the file gets the collaboration's name the next time it is written for any reason.
+            continue
         current = _form_value(album, key, tracks)
         stored = parsed.get(key, "")
         if _same_value(stored, current):
@@ -711,6 +742,57 @@ def same_text(path, text):
         return False
 
 
+# Every tag Curator itself writes at the top of the file. One of these that is missing from a new document is missing
+# on purpose (the database has no value for it). Anything else in an existing file is not Curator's to remove.
+ARTIST_TAGS = frozenset({
+    "name", "musicbrainzartistid", "sortname", "type", "gender", "disambiguation", "genre", "style", "mood",
+    "yearsactive", "instruments", "born", "formed", "artistdesc", "biography", "died", "disbanded", "website",
+    "discogs", "wikipedia", "lockdata", "guid",
+})
+ALBUM_TAGS = frozenset({
+    "title", "musicbrainzalbumid", "musicbrainzreleasegroupid", "artistdesc", "genre", "style", "mood", "theme",
+    "compilation", "boxset", "review", "allmusic", "allmusicrating", "allmusicuserrating", "rating", "userrating",
+    "votes", "type", "releasestatus", "releasedate", "originalreleasedate", "year", "label", "duration",
+    "catalognumber", "releasegroup", "barcode", "country", "discs", "albumartistcredits", "releasetype", "track",
+    "lockdata", "guid",
+})
+
+
+def carry_unknown(text, old_text, managed):
+    """text, with every top-level element of the old file that Curator does not write itself added at the end.
+
+    A file made by Kodi, by another tool or by hand can hold tags Curator has no field for (thumb, fanart, path, an
+    artist's album list, anything custom). Rewriting the file used to drop them. They are copied over as they are,
+    children and attributes included. A file that cannot be read as XML gives nothing to carry."""
+    import copy
+
+    if not old_text:
+        return text
+    try:
+        old = ET.fromstring(old_text)
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return text
+    extra = [child for child in old if isinstance(child.tag, str) and child.tag.lower() not in managed]
+    if not extra:
+        return text
+    for child in extra:
+        kept = copy.deepcopy(child)
+        kept.tail = None
+        root.append(kept)
+    return prettify(root)
+
+
+def _existing_text(path):
+    try:
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                return handle.read()
+    except OSError:
+        pass
+    return ""
+
+
 def write_artist(directory, profile, artist, dialect="kodi", backup=True, report=None):
     """Write artist.nfo. A file that already holds the same text is left alone, without a .bak.
     report, when a dict, gets "changed": whether the file was written."""
@@ -718,7 +800,7 @@ def write_artist(directory, profile, artist, dialect="kodi", backup=True, report
 
     assert_library_writable(directory)
     path = os.path.join(directory, artist_filename(profile))
-    text = artist_document(artist, dialect)
+    text = carry_unknown(artist_document(artist, dialect), _existing_text(path), ARTIST_TAGS)
     changed = not same_text(path, text)
     if changed:
         if backup:
@@ -751,7 +833,7 @@ def write_album(directory, profile, album, tracks, dialect="kodi", backup=True, 
     root = album_root(directory)
     assert_library_writable(root)
     path = os.path.join(root, album_filename(profile))
-    text = album_document(album, tracks, dialect)
+    text = carry_unknown(album_document(album, tracks, dialect), _existing_text(path), ALBUM_TAGS)
     changed = not same_text(path, text)
     if changed:
         if backup:

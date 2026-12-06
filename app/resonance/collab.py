@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
 
 from resonance import db
 from resonance.fields import ARTIST_SEPARATOR, mbid_list
@@ -216,6 +218,40 @@ def _foreign_own_id(artist_name, own_id, found):
     return bool(_asked[own]) and not _same_name(_asked[own], artist_name)
 
 
+_ONE_ID = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+
+
+def restore_ids():
+    """Give an artist folder that has no MusicBrainz id the id its own albums carry. Returns how many.
+
+    Every album of the folder that credits one artist must name the same artist: that artist is the folder. This
+    is what puts back the ids that versions 4.7.1 to 4.7.4 took off real artists (Death Cab for Cutie, The Supremes)
+    because their folder also held albums made with others. An id another, differently named artist already has is
+    left alone, and so is a locked artist."""
+    root = own_root() + os.sep
+    rows = db.fetchall(
+        """
+        SELECT ar.id::text AS id, ar.name, lower(min(btrim(t.tags->>'musicbrainz_albumartistid'))) AS mbid
+        FROM artists ar JOIN albums al ON al.artist_id = ar.id JOIN tracks t ON t.album_id = al.id
+        WHERE ar.musicbrainz_artist_id IS NULL AND NOT COALESCE(ar.locked, FALSE) AND left(ar.path, %s) <> %s
+          AND btrim(COALESCE(t.tags->>'musicbrainz_albumartistid', '')) ~ %s
+        GROUP BY ar.id, ar.name
+        HAVING count(DISTINCT lower(btrim(t.tags->>'musicbrainz_albumartistid'))) = 1
+        """,
+        (len(root), root, _ONE_ID),
+    )
+    restored = 0
+    for row in rows:
+        if db.artist_mbid_blocked(row["mbid"], row["name"], row["id"]):
+            continue
+        db.execute("UPDATE artists SET musicbrainz_artist_id = %s, members = '[]'::jsonb, updated_at = NOW() "
+                   "WHERE id = %s AND musicbrainz_artist_id IS NULL", (row["mbid"], row["id"]))
+        restored += 1
+    if restored:
+        logger.info("%s artist folders have the MusicBrainz id of their own albums again", restored)
+    return restored
+
+
 def refresh_albums(artist_ids=None):
     """Store on each album the artists its tags credit, when they credit two or more. Returns how many changed.
 
@@ -315,24 +351,88 @@ def home_for(conn, ids):
     return _homes(conn).get(frozenset(str(item) for item in ids))
 
 
+_NOT_EQUALS = re.compile(r"(?:^|[\s(\[,])(?:feat\.?|featuring|ft\.?|presents?|pres\.?|introducing)(?=[\s)\],]|$)", re.IGNORECASE)
+
+
+def is_pairing(text, credit):
+    """True when the printed credit names its artists as equals: "Bill Wells & Aidan Moffat", "A / B", "A vs. B".
+
+    "A feat. B" and "A presents B" are A's own releases with a guest. A credit printed as just one of the artists
+    ("Madonna", with a second id in the tags) is that artist's release. Neither is a collaboration to list apart."""
+    from resonance.fields import norm_name
+
+    text = str(text or "").strip()
+    if not text or _NOT_EQUALS.search(text) or "various artists" in text.casefold():
+        return False
+    key = norm_name(text)
+    return bool(key) and not any(norm_name(item.get("name")) == key for item in credit or [])
+
+
+def enabled():
+    """Settings, Music: list collaboration albums under an artist of their own. Off leaves every album with the
+    artist of its folder; the other artists' pages still link to it under With others."""
+    try:
+        from resonance.settings import load
+
+        return load().get("collab_artists", True) is not False
+    except Exception:
+        return True
+
+
+def _real_folders():
+    """Folder (and remembered folder) -> the artist of that folder, for every artist with a folder in the library."""
+    found = {}
+    for row in db.fetchall("SELECT id::text AS id, path, folder_aliases FROM artists"):
+        if is_own_path(row["path"]):
+            continue
+        for path in [row["path"], *(row.get("folder_aliases") or [])]:
+            if path:
+                found.setdefault(os.path.normpath(str(path)), row["id"])
+    return found
+
+
+def folder_artist(album_path, folders):
+    """The artist whose folder this album folder is in."""
+    path = os.path.normpath(str(album_path or ""))
+    while True:
+        parent = os.path.dirname(path)
+        if not parent or parent == path:
+            return None
+        if parent in folders:
+            return folders[parent]
+        path = parent
+
+
 def assign_albums():
-    """List every album that credits several artists under the artist that is that collaboration.
+    """List an album whose credit names several artists as equals under the artist that is that collaboration.
 
     This is the tags deciding, not the folder: "Bill Wells & Aidan Moffat" albums filed in the Bill Wells folder are
     listed under Bill Wells & Aidan Moffat. The files stay where they are. A pairing with no folder of its own in
-    the library gets an artist entry kept in Curator's data folder. Returns how many albums or artists changed."""
+    the library gets an artist entry kept in Curator's data folder. An album under such an entry that should not be
+    there (a guest credit, the setting switched off, tags that changed) goes back to the artist of its folder.
+    Returns how many albums or artists changed."""
     import hashlib
-    import os
 
+    root = own_root() + os.sep
     albums = db.fetchall(
-        "SELECT al.id::text AS id, al.artist_id::text AS artist_id, al.credit, al.credit_text FROM albums al "
-        "WHERE al.credit <> '[]'::jsonb ORDER BY al.created_at")
+        "SELECT al.id::text AS id, al.artist_id::text AS artist_id, al.path, al.credit, al.credit_text, ar.path AS artist_path "
+        "FROM albums al JOIN artists ar ON ar.id = al.artist_id "
+        "WHERE al.credit <> '[]'::jsonb OR left(ar.path, %s) = %s ORDER BY al.created_at", (len(root), root))
     homes = _homes()
+    on = enabled()
+    folders = None
     changed = 0
     for album in albums:
         credit = [item for item in _as_list(album.get("credit")) if isinstance(item, dict) and item.get("id")]
         key = frozenset(str(item["id"]) for item in credit)
-        if len(key) < 2:
+        if not (on and len(key) >= 2 and is_pairing(album.get("credit_text"), credit)):
+            if is_own_path(album.get("artist_path")):
+                if folders is None:
+                    folders = _real_folders()
+                back = folder_artist(album.get("path"), folders)
+                if back and back != album["artist_id"]:
+                    db.execute("UPDATE albums SET artist_id = %s, updated_at = NOW() WHERE id = %s", (back, album["id"]))
+                    changed += 1
             continue
         home = homes.get(key)
         if not home:
@@ -354,7 +454,7 @@ def assign_albums():
     # An entry Curator made that no album is listed under any more has nothing left to show.
     gone = db.fetchall(
         "DELETE FROM artists ar WHERE left(ar.path, %s) = %s AND NOT EXISTS (SELECT 1 FROM albums al WHERE al.artist_id = ar.id) "
-        "RETURNING ar.path", (len(own_root()) + 1, own_root() + os.sep))
+        "RETURNING ar.path", (len(root), root))
     for row in gone:
         try:
             if is_own_path(row["path"]) and os.path.isdir(row["path"]) and not os.listdir(row["path"]):
@@ -362,6 +462,49 @@ def assign_albums():
         except OSError:
             pass
     return changed + len(gone)
+
+
+def name_folders_again():
+    """An artist folder that carries the printed credit of some collaboration as its name gets its name worked out
+    again now, not at its next scan. The Bill Wells folder was called "Bill Wells & Aidan Moffat", which made it
+    look like a second copy of that collaboration."""
+    root = own_root() + os.sep
+    rows = db.fetchall(
+        "SELECT ar.path FROM artists ar WHERE NOT COALESCE(ar.name_custom, FALSE) AND left(ar.path, %s) <> %s "
+        "AND EXISTS (SELECT 1 FROM albums al WHERE al.credit_text <> '' AND lower(btrim(al.credit_text)) = lower(btrim(ar.name)))",
+        (len(root), root))
+    if not rows:
+        return 0
+    from resonance import scanner
+
+    for row in rows:
+        scanner._refresh_artist_name(row["path"])
+    # Still named after a collaboration: an artist with an id of its own whose folder holds no album of its alone
+    # (Jools Holland, with one album made with Ruby Turner). The folder is named after the artist.
+    left = db.fetchall(
+        "SELECT ar.id::text AS id, ar.path FROM artists ar WHERE NOT COALESCE(ar.name_custom, FALSE) AND left(ar.path, %s) <> %s "
+        "AND ar.musicbrainz_artist_id IS NOT NULL "
+        "AND EXISTS (SELECT 1 FROM albums al WHERE al.credit_text <> '' AND lower(btrim(al.credit_text)) = lower(btrim(ar.name)))",
+        (len(root), root))
+    for row in left:
+        folder = os.path.basename(str(row["path"]).rstrip("/\\"))
+        if folder:
+            db.execute("UPDATE artists SET name = %s, updated_at = NOW() WHERE id = %s AND name IS DISTINCT FROM %s",
+                       (folder[:255], row["id"], folder[:255]))
+    return len(rows)
+
+
+def refuse_merge(*artists):
+    """Merging is for two folders of one artist. An entry Curator made for a collaboration has no folder, and its
+    albums follow their tags, so a merge would only rename album folders and be undone at the next start."""
+    from resonance.errors import AppError
+
+    for artist in artists:
+        if artist and is_own_path(artist.get("path")):
+            raise AppError(
+                f"{artist.get('name') or 'This artist'} is a collaboration that Curator lists from its albums' tags. It has no "
+                "folder of its own, so there is nothing to merge. To stop listing collaborations apart, switch that off "
+                "under Settings, Music.", 400)
 
 
 def lead_library_artist(artist_id):
@@ -405,6 +548,10 @@ def refresh(artist_ids=None):
     from resonance.fields import norm_name
 
     changed = refresh_albums(artist_ids)
+    try:
+        changed += restore_ids()
+    except Exception:
+        logger.exception("putting artist ids back")
     scope = "" if artist_ids is None else "AND ar.id = ANY(%s::uuid[])"
     params = () if artist_ids is None else ([str(item) for item in artist_ids],)
     rows = db.fetchall(
@@ -414,7 +561,7 @@ def refresh(artist_ids=None):
                t.tags->>'musicbrainz_artistid' AS track_ids, t.tags->>'artists' AS track_names,
                t.tags->>'albumartist' AS credit
         FROM artists ar JOIN albums al ON al.artist_id = ar.id JOIN tracks t ON t.album_id = al.id
-        WHERE (ar.musicbrainz_artist_id IS NULL OR position(';' in COALESCE(t.tags->>'musicbrainz_albumartistid', '')) > 0) {scope}
+        WHERE ar.musicbrainz_artist_id IS NULL {scope}
         """,
         params,
     )
@@ -440,20 +587,18 @@ def refresh(artist_ids=None):
     _name_from_library(found)
     stored = db.fetchall(
         f"SELECT ar.id::text AS id, ar.name, ar.members, ar.musicbrainz_artist_id::text AS own, ar.locked, ar.locked_fields "
-        f"FROM artists ar WHERE (ar.members <> '[]'::jsonb OR ar.musicbrainz_artist_id IS NULL OR ar.id = ANY(%s::uuid[])) {scope}",
-        ([artist for artist, wanted in found.items() if wanted],) + params)
+        f"FROM artists ar WHERE (ar.members <> '[]'::jsonb OR ar.musicbrainz_artist_id IS NULL) {scope}",
+        params)
     _name_from_musicbrainz(found, {row["id"]: row.get("members") for row in stored})
     by_name = _credits_by_name()
     for row in stored:
         wanted = found.get(row["id"], [])
         own = row.get("own")
         if own:
-            fixed = bool(row.get("locked")) or "musicbrainz_artist_id" in (row.get("locked_fields") or [])
-            if wanted and not fixed and (wrong_own_id(row.get("name"), own, wanted) or _foreign_own_id(row.get("name"), own, wanted)):
-                db.execute("UPDATE artists SET musicbrainz_artist_id = NULL WHERE id = %s", (row["id"],))
-                logger.info("%s is a collaboration: the id of its member %s was taken off the folder", row.get("name"), own)
-            else:
-                wanted = []
+            # An artist with an id of its own is that artist. Versions 4.7.1 to 4.7.4 took the id off when the folder
+            # looked like a pairing's, and that guess was wrong for real artists whose folder also holds albums made
+            # with others. An id is never removed here now; restore_ids puts back the ones that were.
+            wanted = []
         elif not wanted and row["id"] not in by_artist:
             # No albums in its own folder: the albums with this exact credit sit in another artist's folder.
             wanted = [dict(item) for item in by_name.get(norm_name(row.get("name")), [])]
@@ -463,6 +608,10 @@ def refresh(artist_ids=None):
             continue
         db.execute("UPDATE artists SET members = %s::jsonb, updated_at = NOW() WHERE id = %s", (json.dumps(target), row["id"]))
         changed += 1
+    try:
+        name_folders_again()
+    except Exception:
+        logger.exception("naming artist folders again")
     return changed + assign_albums()
 
 

@@ -229,6 +229,7 @@ DEFAULTS = {
     "nfo_on_bio_save": True,
     "scan_rewrite_nfo": False,
     "biography_longest": True,
+    "collab_artists": True,
     "dup_count_special_releases": False,
     "upgrade_count_special_releases": False,
     "allmusic_enabled": True,
@@ -831,6 +832,7 @@ def _normalize(data, strict_paths=False):
     merged["limited_artwork_during_scan"] = _flag(data.get("limited_artwork_during_scan", False))
     merged["scan_fix_art_shape_music"] = _flag(data.get("scan_fix_art_shape_music", True))
     merged["biography_longest"] = _flag(data.get("biography_longest", True))
+    merged["collab_artists"] = _flag(data.get("collab_artists", True))
     merged["dup_count_special_releases"] = _flag(data.get("dup_count_special_releases", False))
     merged["upgrade_count_special_releases"] = _flag(data.get("upgrade_count_special_releases", False))
     merged["metadata_miss_days"] = _metadata_miss_days(data.get("metadata_miss_days", merged["metadata_miss_days"]))

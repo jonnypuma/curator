@@ -3687,14 +3687,14 @@ def _nfos_from_scan(progress, roots, mode, album_ids, only=False):
             )
             if artist_due and album.get("artist_path") and mount_writable(album["artist_path"]):
                 try:
-                    if (write_artist_nfo(artist_id) or {}).get("changed", True):
+                    if (write_artist_nfo(artist_id, fill=True) or {}).get("changed", True):
                         artists_written += 1
                 except Exception as exc:
                     progress.log(f"Could not write artist.nfo: {label}: {exc}")
         if not album.get("path") or not mount_writable(album["path"]):
             continue
         try:
-            if (write_album_nfo(str(album["id"])) or {}).get("changed", True):
+            if (write_album_nfo(str(album["id"]), fill=True) or {}).get("changed", True):
                 written += 1
             else:
                 same += 1
