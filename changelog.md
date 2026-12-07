@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.8.2 — 2026-12-07 — A Duplicate pill is never empty, whatever differs between the two
+
+- **Still an empty window.** Two copies of one release both carried the Duplicate pill, and the window behind it
+  listed nothing, because one was stored as a compilation and the other as an album. The window compared the two by
+  kind and left the pair out, the same way it once did for another edition or another track count.
+- **A catch-all.** The pill and the window are worked out in different places, and each rule the window had could
+  disagree with the pill. After its own rules, the window now shows every album that carries the pill and is in no
+  pair, together with the other marked albums of the same release or the same artist and title. The reason line
+  says what differs between them ("one is stored as compilation and the other as album").
+
 ## v4.8.1 — 2026-12-07 — Combine an album that was split over several folders
 
 - **What this is for.** A folder pattern that uses a value which differs from track to track (the bitrate of a VBR

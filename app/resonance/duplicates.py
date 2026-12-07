@@ -173,6 +173,26 @@ def _release_pairs(listed, only=None):
                         note = reason
                     seen.add(key)
                     wanted.append((note, left, right))
+    # Whatever the rules above left out: an album that carries the pill and is in no pair at all is shown with the
+    # other marked albums of its name or release. The mark and this window are worked out in different places, and
+    # each time they disagreed (another edition, another track count, one typed "compilation" and one "album") the
+    # pill opened an empty window. A pill always has something behind it now, with what differs said in the reason.
+    paired = {str(item) for key in seen for item in key}
+    for reason, bucket in (("Same MusicBrainz release", by_release), ("Same artist and title", by_name)):
+        for group in bucket.values():
+            marked = [item for item in group if item["duplicate_release"]]
+            if len(marked) < 2:
+                continue
+            for index, left in enumerate(marked):
+                for right in marked[index + 1:]:
+                    if str(left["id"]) in paired and str(right["id"]) in paired:
+                        continue
+                    key = frozenset((str(left["id"]), str(right["id"])))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    paired.update((str(left["id"]), str(right["id"])))
+                    wanted.append((f"{reason}{_difference_note(left, right)}", left, right))
     if not wanted:
         return []
     ids = list({str(row["id"]) for _reason, left, right in wanted for row in (left, right)})
@@ -205,6 +225,21 @@ def _release_pairs(listed, only=None):
         })
     pairs.sort(key=lambda item: ((item["left"].get("artist") or "").casefold(), (item["left"].get("title") or "").casefold()))
     return pairs
+
+
+def _difference_note(left, right):
+    """What keeps two marked albums from being plain copies of each other, for the reason line."""
+    from resonance.quality import release_kind, special_pair
+
+    parts = []
+    kinds = (str(left.get("type") or "album").lower(), str(right.get("type") or "album").lower())
+    if kinds[0] != kinds[1]:
+        parts.append(f"one is stored as {kinds[0]} and the other as {kinds[1]}")
+    elif release_kind(left) != release_kind(right):
+        parts.append(f"one counts as {release_kind(left)} and the other as {release_kind(right)}")
+    if special_pair(left, right):
+        parts.append("they differ in edition or in the number of tracks")
+    return f". Both are marked as duplicates, although {' and '.join(parts)}" if parts else ""
 
 
 def _groups(album_ids=None):
