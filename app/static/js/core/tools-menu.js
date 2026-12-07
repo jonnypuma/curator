@@ -7,6 +7,7 @@ const TOOLS_OPEN = {
     "tools-changes": () => openWhatsChanged(),
     "tools-leftout": () => openLeftOut(),
     "tools-showmerge": () => openTwinAll(),
+    "tools-splitalbums": () => openSplitAlbums(),
     "tools-health": () => openPlayerHealth(),
     "tools-journeys": () => openJourneys(),
     "tools-disk": () => openDisk(),

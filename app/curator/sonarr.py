@@ -280,6 +280,21 @@ def _add_series(url, key, tvdb_id, cfg, season=None, tmdb_id=None):
     return added or {}
 
 
+def owned_episode_ids(episodes, season=None, episode_number=None):
+    """Sonarr episode ids that are monitored and have a file: what a search can upgrade."""
+    ids = []
+    for episode in episodes or []:
+        number = int(episode.get("seasonNumber") if episode.get("seasonNumber") is not None else -1)
+        if season is not None and number != int(season):
+            continue
+        shown = int(episode.get("episodeNumber") if episode.get("episodeNumber") is not None else -1)
+        if episode_number is not None and shown != int(episode_number):
+            continue
+        if episode.get("hasFile") and episode.get("monitored") is not False and episode.get("id"):
+            ids.append(int(episode["id"]))
+    return ids
+
+
 def search_missing(tvdb_id, season=None, episode_number=None, tmdb_id=None):
     """Search missing monitored episodes. A show Sonarr does not have is added first.
     Without a TVDB id, Sonarr 5 and newer find the show by tmdb_id."""
@@ -313,10 +328,30 @@ def search_missing(tvdb_id, season=None, episode_number=None, tmdb_id=None):
     else:
         where = title
     if not ids:
-        if unmonitored:
-            raise AppError(f"Sonarr has {unmonitored} missing episode{'s' if unmonitored != 1 else ''} in {where}, "
-                           "and none of them are monitored.", 404)
-        raise AppError(f"Sonarr has no missing episodes in {where}.", 404)
+        # Nothing to fetch is not a failure. What Sonarr already has can still be replaced by a better copy, so the
+        # season, the episode or the show is searched as it stands: Sonarr takes a release only when it is an upgrade.
+        have = owned_episode_ids(episodes, season, episode_number)
+        skipped = (f" {unmonitored} missing episode{'s are' if unmonitored != 1 else ' is'} not monitored in Sonarr, "
+                   f"so {'they are' if unmonitored != 1 else 'it is'} left out.") if unmonitored else ""
+        if not have:
+            note = (f"Sonarr has no monitored episodes to search in {where}.{skipped}" if unmonitored
+                    else f"Sonarr has nothing in {where} to search.")
+            return {"title": title, "series_id": series["id"], "searched": 0, "unmonitored": unmonitored,
+                    "action": "nothing", "note": note,
+                    "season": None if season is None else int(season),
+                    "episode": None if episode_number is None else int(episode_number)}
+        if episode_number is not None and season is not None:
+            _api("POST", "/command", url, key, payload={"name": "EpisodeSearch", "episodeIds": have}, timeout=60)
+        elif season is not None:
+            _api("POST", "/command", url, key, payload={
+                "name": "SeasonSearch", "seriesId": series["id"], "seasonNumber": int(season)}, timeout=60)
+        else:
+            _api("POST", "/command", url, key, payload={"name": "SeriesSearch", "seriesId": series["id"]}, timeout=60)
+        return {"title": title, "series_id": series["id"], "searched": 0, "unmonitored": unmonitored,
+                "action": "upgrade", "upgrades": len(have),
+                "note": f"Nothing is missing in {where}. Sonarr searches it for upgrades.{skipped}",
+                "season": None if season is None else int(season),
+                "episode": None if episode_number is None else int(episode_number)}
     _api("POST", "/command", url, key, payload={"name": "EpisodeSearch", "episodeIds": ids}, timeout=60)
     return {"title": title, "series_id": series["id"], "searched": len(ids), "unmonitored": unmonitored,
             "action": "added" if added else "searched",

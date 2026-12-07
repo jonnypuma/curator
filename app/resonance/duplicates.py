@@ -130,6 +130,7 @@ def _release_pairs(listed, only=None):
     rows = db.fetchall(
         """
         SELECT albums.id, albums.title, albums.path, albums.release_year, albums.edition, albums.type,
+               albums.country, albums.catalog, albums.label,
                albums.musicbrainz_release_group_id, albums.musicbrainz_release_id::text AS mbid,
                albums.duplicate_release, artists.name AS artist_name,
                (SELECT count(*)::int FROM tracks t WHERE t.album_id = albums.id) AS track_count
@@ -219,6 +220,7 @@ def _groups(album_ids=None):
     albums = db.fetchall(
         """
         SELECT al.id, al.title, al.path, al.release_year, al.edition, al.type,
+               al.country, al.catalog, al.label,
                al.musicbrainz_release_group_id, ar.name AS artist_name
         FROM albums al
         JOIN artists ar ON ar.id = al.artist_id
@@ -629,6 +631,9 @@ def _album_public(album, album_id, tracks):
         "original_year": album.get("original_year") or None,
         "track_count": len(tracks),
         "version": version_label(album.get("edition"), "", album.get("type")),
+        "country": album.get("country") or "",
+        "catalog": album.get("catalog") or "",
+        "label": album.get("label") or "",
         "audio": format_summary(tracks),
     }
 

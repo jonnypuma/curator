@@ -466,6 +466,7 @@ async function onClick(event) {
     if (name.startsWith("leftout-")) return onLeftOutAction(name, action);
     if (name.startsWith("health-")) return onHealthAction(name, action);
     if (name.startsWith("collab-")) return onCollabAction(name, action);
+    if (name.startsWith("split-")) return onSplitAction(name, action);
     if (name.startsWith("orphans-")) return onOrphansAction(name, action);
     if (name.startsWith("disk-")) return onDiskAction(name, action);
     if (name.startsWith("cleanup-")) return onCleanupAction(name);

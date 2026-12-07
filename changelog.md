@@ -1,5 +1,66 @@
 # Changelog
 
+## v4.8.1 — 2026-12-07 — Combine an album that was split over several folders
+
+- **What this is for.** A folder pattern that uses a value which differs from track to track (the bitrate of a VBR
+  file, the track artist of a compilation) files each track of an album in a folder of its own: `Album [128]`,
+  `Album [192]`, `Album [256]`. Each folder is then read as an album, and because they are the same release they
+  show as duplicates of each other. They are not copies. Each holds other tracks.
+- **Tools, Combine split albums** lists every album that sits in several folders next to each other under one
+  artist: the same MusicBrainz release (or the same title and year when it is not matched) and no track in more than
+  one folder. Each album shows which folder stays, the one with the most tracks, and which move in, with the track
+  count and the bitrate of each.
+- **Why each album is listed, and which are ticked.** Two downloads can be matched to the same release and share no
+  track without being one album pulled apart: the two discs of an edition kept in two folders, a promo with track 2
+  beside a web single with track 1. So each album says what the folders have in common (the MusicBrainz release, as
+  a link, or the same title and year) and which part of the release each folder holds ("disc 2 · tracks 1 to 11").
+  Only albums whose folder names differ in nothing but a number are ticked, which is what a rename with a bitrate
+  leaves behind. The others carry a note and are left for you to tick.
+- **How many tracks the release has.** Each album says how many tracks its folders hold together against the
+  track count of the release: "all 12 tracks of the release", or "9 of the 12 on the release. 3 missing: track 4,
+  7, 11". The count comes from a gap check of the release when one was run, else from the track total in the files' tags, and when neither
+  is known it says so. Select all, Deselect all and Only complete ones are at the top, and the button counts what
+  is ticked.
+- **Undo.** Every combine is written down, file by file. "Combined earlier" at the bottom of the window lists them,
+  and Undo moves the files back into the folders they came from and reads those folders again. A place that is taken
+  again is not overwritten. Combines made before this version have no record and cannot be undone this way.
+- **Only the combined folders are read again**, and only what changed in them, and the players are asked to update
+  only those artists. The message said "Full music scan started", which read as a scan of the whole library. A scan
+  of chosen albums now says "Music scan of 25 chosen albums started. The rest of the library is not read."
+- **Combining** moves every file into the folder that stays, hands the track rows to that album, removes the emptied
+  folders (to the recycle bin when it is on) and reads the album again. A file whose name is already in the folder
+  that stays is not overwritten, and its folder is left. Tick the albums you want and press once.
+- **Folders that share a track are not touched.** Those are copies and stay in the Duplicate window. So is anything
+  locked, and folders with tracks that have no track number, since those cannot be told apart.
+- **The folder keeps the name it had**, which may still carry a bitrate. Rename it afterwards.
+- **Rename no longer causes this.** When the folder pattern would put the tracks of one disc of an album into more
+  than one folder, the rename stops with a message that says so and nothing is moved.
+
+## v4.8.0 — 2026-12-07 — The Duplicate albums window is laid out like the Upgrade window
+
+- **One layout for both.** A pair of duplicate albums was shown as two cards with a few lines of text each, which
+  made the quality of the two hard to compare. It is now drawn the way the Upgrade window is: a column per copy, and
+  a row each for Folder, Original year, Release year, Country, Tracks, Version, Catalog, Label and Audio. A value
+  that differs in the second copy is marked.
+- **The songs are listed side by side** with the audio of each one underneath (format, bit depth, sample rate,
+  bitrate). Where the audio of a song differs between the two copies it is marked, and a song only one copy has
+  shows a dash on the other side. AcoustID and fingerprint matches keep their colour and tag.
+- Country, catalog number and label are new in this window.
+- The cover, the bin, Remove from library, the Lidarr line and Not duplicates work as before.
+
+## v4.7.9 — 2026-12-07 — A Sonarr search with nothing missing is not a failure
+
+- **"Failed: Sonarr has no missing episodes in season 1."** A search asked for from Curator was logged as Failed
+  when Sonarr had every episode. Nothing to fetch is not a failure, and it left out that what Sonarr has can still
+  be replaced by a better copy.
+- **What is there is now searched for upgrades.** With nothing missing, Curator asks Sonarr to search the season
+  (or the one episode, or the whole show) as it stands. Sonarr takes a release only when it is an upgrade by its own
+  quality profile. The log says "Nothing is missing in season 1. Sonarr searches it for upgrades." with the result
+  Finished.
+- **Nothing monitored to search** is logged as Noted, not Failed: "Sonarr has no monitored episodes to search in
+  season 0. 2 missing episodes are not monitored in Sonarr, so they are left out." Monitor them in Sonarr to have
+  them searched.
+
 ## v4.7.8 — 2026-12-07 — One entry for a pairing that MusicBrainz lists both ways
 
 - **Two entries with the same name.** MusicBrainz lists some pairings as one artist: "Waylon Jennings & Willie

@@ -208,7 +208,10 @@ async function pollSystem() {
         const scanStatus = (data.scan && data.scan.status) || "idle";
         if (running && state.scanSeen !== "running") {
             state.scanLibraryToken = "";
-            notify(`${scanKindLabel(data.scan)} music scan started.`, "info");
+            const chosen = Number(data.scan && data.scan.result && data.scan.result.selected_albums) || 0;
+            notify(chosen
+                ? `Music scan of ${chosen} chosen album${chosen === 1 ? "" : "s"} started (${scanKindLabel(data.scan).toLowerCase()}). The rest of the library is not read.`
+                : `${scanKindLabel(data.scan)} music scan started.`, "info");
         }
         const scanJustFinished = state.scanSeen === "running" && scanStatus !== "running";
         state.scanSeen = scanStatus;

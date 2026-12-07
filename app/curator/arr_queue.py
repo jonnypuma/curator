@@ -193,8 +193,9 @@ def _worker():
             _wake.clear()
             continue
         failed = None
+        told = None
         try:
-            _execute(row)
+            told = _execute(row)
         except Exception as exc:
             failed = exc
             logger.exception("ARR queue item failed: %s", row.get("title"))
@@ -208,8 +209,9 @@ def _worker():
                     row.get("kind") or "",
                     row.get("title") or "",
                     "",
-                    "error" if failed else "done",
-                    "" if failed is None else str(failed),
+                    # A search that found nothing to do is information, not a failure.
+                    "error" if failed else (told or {}).get("outcome") or "done",
+                    str(failed) if failed is not None else (told or {}).get("message") or "",
                 )
             except Exception:
                 logger.exception("could not record the ARR queue item")
@@ -261,8 +263,10 @@ def _execute(row):
 
         if payload.get("episodes"):
             sonarr.search_episodes(payload["episodes"])
-        else:
-            sonarr.search_missing(payload.get("tvdb_id"), payload.get("season"), payload.get("episode"), payload.get("tmdb_id"))
+            return
+        result = sonarr.search_missing(payload.get("tvdb_id"), payload.get("season"), payload.get("episode"), payload.get("tmdb_id")) or {}
+        if result.get("note"):
+            return {"outcome": "noted" if result.get("action") == "nothing" else "done", "message": result["note"]}
         return
     if kind == "lidarr":
         from resonance import lidarr

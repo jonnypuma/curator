@@ -5736,3 +5736,10 @@ button.tag-pill.is-busy .activity-spin {
 .collab-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .collab-lead { margin-left: 8px; font-size: 0.85rem; }
 .collab-lead select { margin-left: 4px; }
+
+/* A track's audio that differs from the first copy's, in the Duplicate and Upgrade comparisons. */
+.upgrade-table td.upgrade-track small.q-diff { color: var(--gold); font-weight: 600; opacity: 1; }
+
+/* Combine split albums: the folders together against the release's track count. */
+.split-complete { color: var(--success, #3fb950); }
+.split-short { color: var(--gold); }

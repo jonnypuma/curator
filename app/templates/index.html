@@ -116,6 +116,7 @@
                     <button type="button" class="group-item" role="menuitem" data-action="tools-changes">What changed</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-leftout">Left out files</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-showmerge">Merge show folders</button>
+                    <button type="button" class="group-item" role="menuitem" data-action="tools-splitalbums">Combine split albums</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-health">Player health</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-history">Activity history</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-disk">Disk space</button>
@@ -1283,6 +1284,27 @@
             <div id="why-body" class="modal-body why-body"></div>
         </div>
     </div>
+    <div id="split-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="split-title">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h2 id="split-title">Combine split albums</h2>
+                <button type="button" class="btn-ghost" data-close="split-modal">Close</button>
+            </div>
+            <div class="modal-body">
+                <p class="muted">Albums whose tracks ended up in several folders next to each other, as happens when a folder pattern uses a value that differs per track (a bitrate, a track artist). They are the same release and share no track, so they are parts of one album, not copies. Combining moves every file into the folder with the most tracks and removes the emptied folders (to the recycle bin when it is on). A file whose name is already there is not overwritten. Rename the folder afterwards if its name still carries a bitrate.</p>
+                <p id="split-summary" class="muted"></p>
+                <div class="job-actions">
+                    <button type="button" class="btn-ghost" data-action="split-all">Select all</button>
+                    <button type="button" class="btn-ghost" data-action="split-none">Deselect all</button>
+                    <button type="button" class="btn-ghost" data-action="split-complete-only" title="Tick only the albums whose folders together hold every track of the release">Only complete ones</button>
+                    <button type="button" class="btn-ghost" data-action="split-refresh">Look again</button>
+                    <button type="button" id="split-confirm" data-action="split-confirm">Combine ticked albums</button>
+                </div>
+                <div id="split-list"></div>
+                <div id="split-undo"></div>
+            </div>
+        </div>
+    </div>
     <div id="health-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="health-title">
         <div class="modal-content modal-wide">
             <div class="modal-header">
@@ -2073,7 +2095,7 @@
     </div>
     {% for name in [
         'core/ui-sync', 'core/constants', 'core/state', 'core/events', 'core/api', 'music/library', 'core/scan',
-        'music/tree', 'music/columns', 'music/center', 'music/collab', 'music/editor', 'music/match', 'music/artwork', 'music/artist-actions',
+        'music/tree', 'music/columns', 'music/center', 'music/collab', 'music/split-albums', 'music/editor', 'music/match', 'music/artwork', 'music/artist-actions',
         'music/batch', 'core/settings', 'core/folders', 'core/settings-tabs', 'core/video-settings', 'core/pattern-builder', 'core/music-pattern-builder', 'video/subtitles-find', 'core/about', 'core/player-health', 'core/trash', 'core/orphans', 'core/disk', 'core/musicvideos', 'core/cleanup', 'core/activity-history', 'core/whats-changed', 'core/left-out', 'core/wishlist', 'core/twins', 'core/compare', 'core/journeys', 'core/tools-menu', 'core/imdb-data', 'core/outbound', 'core/panes', 'core/vgrid', 'core/restore', 'core/insights', 'core/automation', 'core/trakt', 'core/setup', 'core/actions', 'core/keyboard', 'core/jobs', 'music/tools', 'music/lyrics-editor',
         'core/layout', 'music/cells', 'core/menus', 'music/badges', 'core/palette', 'core/util',
         'core/media', 'video/common', 'video/duplicates', 'video/selection', 'video/scan', 'video/movies', 'video/sets', 'video/tv', 'video/edit', 'video/scrape', 'video/files', 'video/languages', 'video/tags', 'video/list-keys', 'video/sub_sync', 'video/view',

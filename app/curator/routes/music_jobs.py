@@ -360,6 +360,54 @@ async def artist_candidates(artist_id: str, q: str = Query("")):
     return await run(work)
 
 
+@router.get("/api/split-albums")
+async def split_albums():
+    """Albums whose tracks sit in several folders."""
+    def work():
+        from resonance import split_albums as split
+
+        return cleaned({"groups": split.groups()})
+
+    return await run(work)
+
+
+@router.post("/api/split-albums/combine")
+async def combine_split_album(body: dict | None = JsonBody):
+    payload = body_dict(body)
+    ids = payload.get("album_ids") if isinstance(payload.get("album_ids"), list) else []
+
+    def work():
+        from resonance import split_albums as split
+
+        checked = [str(library.require_uuid(item)) for item in ids]
+        keep = str(library.require_uuid(payload["keep_id"])) if payload.get("keep_id") else None
+        return cleaned(split.combine(checked, keep))
+
+    return await run(work)
+
+
+@router.get("/api/split-albums/undo")
+async def split_albums_undoable():
+    def work():
+        from resonance import split_albums as split
+
+        return cleaned({"combines": split.undoable()})
+
+    return await run(work)
+
+
+@router.post("/api/split-albums/undo")
+async def split_albums_undo(body: dict | None = JsonBody):
+    payload = body_dict(body)
+
+    def work():
+        from resonance import split_albums as split
+
+        return cleaned(split.undo(str(payload.get("id") or "")))
+
+    return await run(work)
+
+
 @router.post("/api/artists/{artist_id}/collab-lead")
 async def set_collab_lead(artist_id: str, body: dict | None = JsonBody):
     """Which member of a collaboration folder supplies its artwork and biography."""

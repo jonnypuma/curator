@@ -319,6 +319,8 @@ function renderDuplicateList(data, video) {
     host.innerHTML = `<p class="muted">None.</p>`;
 }
 
+// One pair of copies, laid out like the Upgrade window: a column per copy, a row per property with what differs
+// marked, then the songs side by side with the audio of each.
 function duplicatePair(pair, index) {
     const leftCount = pair.left && pair.left.track_count;
     const rightCount = pair.right && pair.right.track_count;
@@ -330,45 +332,70 @@ function duplicatePair(pair, index) {
     // Any pair whose songs line up (by AcoustID, fingerprint, title or position) can be marked Not duplicates.
     const lined = (pair.rows || []).some((row) => row.left && row.right);
     const dismiss = lined ? `<button type="button" class="btn-ghost" data-action="dismiss-duplicate" data-index="${index}">Not duplicates</button>` : "";
-    const cards = [pair.left, pair.right].map((album) => duplicateHead(album)).join("");
-    const body = (pair.rows || []).map((row) => `<tr>${duplicateTrackCell(row.left, row.match)}${duplicateTrackCell(row.right, row.match)}</tr>`).join("");
+    const cards = `<th></th>${[pair.left, pair.right].map((album) => duplicateHead(album)).join("")}`;
+    const body = duplicateFieldRows(pair.left || {}, pair.right || {}) + duplicateTrackRows(pair.rows || []);
     return compareGroupHtml({ reason, cards, body, actions: dismiss });
+}
+
+function duplicateFieldRows(left, right) {
+    const fields = [
+        ["Folder", (album) => folderName(album.path)],
+        ["Original year", (album) => album.original_year],
+        ["Release year", (album) => album.year],
+        ["Country", (album) => countryLabel(album.country)],
+        ["Tracks", (album) => album.track_count],
+        ["Version", (album) => album.version],
+        ["Catalog", (album) => album.catalog],
+        ["Label", (album) => album.label],
+        ["Audio", (album) => audioLine(album.audio || {})],
+    ];
+    return fields.map(([label, read]) => {
+        const [first, second] = [left, right].map((album) => {
+            const value = read(album);
+            return value === null || value === undefined || value === "" ? "—" : String(value);
+        });
+        return `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(first)}</td><td class="${second !== first ? "diff" : ""}">${escapeHtml(second)}</td></tr>`;
+    }).join("");
+}
+
+function duplicateTrackRows(rows) {
+    if (!rows.length) return "";
+    const discs = new Set(rows.flatMap((row) => [row.left, row.right].filter(Boolean).map((track) => track.disc)));
+    const plain = (text) => String(text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    const audio = (track) => audioLine({ format: String(track.format || "").toUpperCase(), bit_depth: track.bit_depth, sample_rate: track.sample_rate, bitrate: track.bitrate });
+    const header = `<tr class="upgrade-tracks-head"><th>Tracks</th><td></td><td></td></tr>`;
+    return header + rows.map((row) => {
+        const own = row.left || row.right || {};
+        const number = `${discs.size > 1 ? `${own.disc}.` : ""}${String(own.number || 0).padStart(2, "0")}`;
+        const kind = row.match === "acoustid" ? " dup-match" : row.match === "fingerprint" ? " dup-fingerprint" : "";
+        const tag = row.match === "acoustid" ? `<span class="dup-tag">AcoustID</span>` : row.match === "fingerprint" ? `<span class="dup-tag">Fingerprint</span>` : "";
+        const cells = [row.left, row.right].map((track, side) => {
+            if (!track) return `<td class="upgrade-track missing${side ? " diff" : ""}">—</td>`;
+            const differs = side === 1 && (!row.left || plain(row.left.title) !== plain(track.title));
+            const quality = audio(track);
+            const other = side === 1 && row.left && audio(row.left) !== quality;
+            return `<td class="upgrade-track${kind}${differs ? " diff" : ""}">${escapeHtml(track.title || "")}${tag}`
+                + `${quality ? `<small${other ? ` class="q-diff"` : ""}>${escapeHtml(quality)}</small>` : ""}</td>`;
+        }).join("");
+        return `<tr><th class="upgrade-track-number">${escapeHtml(number)}</th>${cells}</tr>`;
+    }).join("");
 }
 
 function duplicateHead(album) {
     const item = album || {};
     const id = item.id || "";
     const cover = `<img class="upgrade-cover" src="/api/albums/${encodeURIComponent(id)}/cover?w=160" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'), {className:'art-fallback upgrade-cover', textContent:'No art'}))">`;
-    const original = item.original_year ? `Original year ${item.original_year}` : "Original year —";
-    const release = item.year ? `Release year ${item.year}` : "Release year —";
-    const meta = [item.version || "", release, item.track_count ? `${item.track_count} tracks` : ""].filter(Boolean).join(" · ");
-    const audio = audioLine(item.audio || {});
     return compareCardHtml({
         id,
         picture: cover,
         name: [item.artist, item.title].filter(Boolean).join(" — ") || "Album",
-        lines: [escapeHtml(original), escapeHtml(meta), audio ? escapeHtml(audio) : ""],
+        lines: [],
         arr: arrCopyLine(item),
         path: item.path || "",
         del: `data-action="delete-duplicate" data-id="${escapeHtml(id)}"`,
         delTitle: "Delete this album from disk",
         remove: `data-action="remove-duplicate" data-id="${escapeHtml(id)}"`,
     });
-}
-
-function duplicateTrackCell(track, match) {
-    if (!track) return "<td></td>";
-    const kind = match === "acoustid" ? "dup-match" : match === "fingerprint" ? "dup-fingerprint" : "";
-    const number = `${track.disc > 1 ? `${track.disc}.` : ""}${String(track.number || 0).padStart(2, "0")}`;
-    const tag = match === "acoustid" ? `<span class="dup-tag">AcoustID</span>` : match === "fingerprint" ? `<span class="dup-tag">Fingerprint</span>` : "";
-    const format = audioLine({
-        format: track.format ? String(track.format).toUpperCase() : "",
-        bit_depth: track.bit_depth,
-        sample_rate: track.sample_rate,
-        bitrate: track.bitrate,
-    });
-    const quality = format ? `<span class="upgrade-path">${escapeHtml(format)}</span>` : "";
-    return `<td class="${kind}"><span class="mono">${escapeHtml(number)}</span> ${escapeHtml(track.title || "")}${tag}${quality}</td>`;
 }
 
 function findDuplicateAlbum(id) {

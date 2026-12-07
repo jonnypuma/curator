@@ -292,6 +292,7 @@ def plan_album(album, artist, tracks, options, siblings=(), root=None):
     moves = []
     try:
         discs = _disc_count(album, tracks)
+        folders_of_disc = {}
         for track in tracks:
             values = _values(album, artist, track, discs)
             src = track["file_path"]
@@ -314,6 +315,7 @@ def plan_album(album, artist, tracks, options, siblings=(), root=None):
             dest = os.path.join(dest_dir, name)
             _ensure_inside(library_root, dest)
             moves.append(Move(src, dest, "audio", track_id=track["id"]))
+            folders_of_disc.setdefault(int(track.get("disc_number") or 1), set()).add(os.path.normcase(os.path.normpath(dest_dir)))
             if options.get("sidecars"):
                 for extra in (".lrc", ".txt"):
                     side = os.path.splitext(src)[0] + extra
@@ -323,6 +325,14 @@ def plan_album(album, artist, tracks, options, siblings=(), root=None):
                     side_dest = os.path.join(dest_dir, side_name)
                     _ensure_inside(library_root, side_dest)
                     moves.append(Move(side, side_dest, "sidecar"))
+        spread = max((len(found) for found in folders_of_disc.values()), default=0)
+        if scope != "file" and spread > 1:
+            # The folder pattern uses a value that differs from track to track (the track artist, the title, the
+            # format, a bitrate). Each track would get a folder of its own and the album would be read as several.
+            raise AppError(
+                f"The folder pattern would put the tracks of one disc of this album into {spread} different folders. "
+                "Use only values in it that are the same for every track of the album (album artist, album, year, "
+                "disc number). Paths were left unchanged.")
         if scope in {"folder", "both"} and options.get("sidecars"):
             sidecar_dir = _sidecar_dir(library_root, moves, options, album, artist)
             _collect_sidecars(album.get("path") or "", sidecar_dir, library_root, moves)

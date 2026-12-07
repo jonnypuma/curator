@@ -302,7 +302,9 @@ def start_scan(force=False, mode="incremental", roots=None, verbose=False, album
             VALUES ('running', 'Starting scan', 0, 0, NOW(), 'directory', %s, '', %s)
             RETURNING *
             """,
-            (mode, Json({"force": bool(force), "origin": origin or "manual"})),
+            # selected_albums: how many albums were named. A scan of chosen albums is not a scan of the library, and
+            # the page says so when it announces the scan.
+            (mode, Json({"force": bool(force), "origin": origin or "manual", "selected_albums": len(albums or [])})),
         )
     except Exception:
         _lock.release()
