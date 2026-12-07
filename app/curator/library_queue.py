@@ -324,8 +324,27 @@ def _hosted_medias(player, medias, cfg):
     return [item for item in medias if item in kinds]
 
 
+def player_folders(folders):
+    """The folders a player can be asked about, and whether any were named at all.
+
+    A collaboration that Curator lists from its albums' tags keeps its row in Curator's own data folder. No player
+    has that folder, so it was "not mapped", and an update that named only it turned into a scan of the player's
+    whole library. Such a folder is never sent to a player."""
+    named = [folder for folder in folders or [] if str(folder or "").strip()]
+    try:
+        from resonance import collab
+
+        kept = [folder for folder in named if not collab.is_own_path(folder)]
+    except Exception:
+        kept = named
+    return kept, bool(named)
+
+
 def queue_for(players, media, folders=(), clean=False, message="", cfg=None, items=(), quality=None):
     """Queue one library update per player. Returns how many jobs were queued."""
+    folders, named = player_folders(folders)
+    if named and not folders:
+        return 0          # only Curator's own folders were named: there is nothing for a player to read
     if cfg is None:
         from curator import automation
         _, cfg = automation.current()

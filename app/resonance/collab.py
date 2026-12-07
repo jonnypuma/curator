@@ -351,13 +351,15 @@ def home_for(conn, ids):
     return _homes(conn).get(frozenset(str(item) for item in ids))
 
 
-_NOT_EQUALS = re.compile(r"(?:^|[\s(\[,])(?:feat\.?|featuring|ft\.?|presents?|pres\.?|introducing)(?=[\s)\],]|$)", re.IGNORECASE)
+# A guest word, wherever it stands alone: followed by anything that is not a letter, so "feat. X", "feat X" and the
+# "feat․ X" some tags use (a one dot leader, not a full stop) are all caught.
+_NOT_EQUALS = re.compile(r"(?<![A-Za-z])(?:feat|featuring|ft|with|w/|presents?|pres|introducing)(?![A-Za-z])", re.IGNORECASE)
 
 
 def is_pairing(text, credit):
     """True when the printed credit names its artists as equals: "Bill Wells & Aidan Moffat", "A / B", "A vs. B".
 
-    "A feat. B" and "A presents B" are A's own releases with a guest. A credit printed as just one of the artists
+    "A feat. B", "A with B" and "A presents B" are A's own releases with a guest. A credit printed as just one of the artists
     ("Madonna", with a second id in the tags) is that artist's release. Neither is a collaboration to list apart."""
     from resonance.fields import norm_name
 
@@ -451,6 +453,22 @@ def assign_albums():
         if album["artist_id"] != home:
             db.execute("UPDATE albums SET artist_id = %s, updated_at = NOW() WHERE id = %s", (home, album["id"]))
             changed += 1
+    # An entry Curator made is called what its albums print. It was named after the first album it was made for, and
+    # that one may have gone back to its artist since ("Boris feat. Uniform" for the albums of Boris & Uniform).
+    db.execute(
+        """
+        UPDATE artists ar SET name = LEFT(picked.name, 255), updated_at = NOW()
+        FROM (
+            SELECT DISTINCT ON (al.artist_id) al.artist_id, btrim(al.credit_text) AS name
+            FROM albums al WHERE btrim(al.credit_text) <> ''
+            GROUP BY al.artist_id, btrim(al.credit_text)
+            ORDER BY al.artist_id, count(*) DESC, btrim(al.credit_text)
+        ) picked
+        WHERE picked.artist_id = ar.id AND left(ar.path, %s) = %s AND NOT COALESCE(ar.name_custom, FALSE)
+          AND ar.name IS DISTINCT FROM LEFT(picked.name, 255)
+        """,
+        (len(root), root),
+    )
     # An entry Curator made that no album is listed under any more has nothing left to show.
     gone = db.fetchall(
         "DELETE FROM artists ar WHERE left(ar.path, %s) = %s AND NOT EXISTS (SELECT 1 FROM albums al WHERE al.artist_id = ar.id) "

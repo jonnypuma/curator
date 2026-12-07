@@ -1,5 +1,21 @@
 # Changelog
 
+## v4.7.7 — 2026-12-06 — A collaboration no longer starts a full player scan, and Save tags reads only its own boxes
+
+- **A full Kodi scan for "/data/collaborations/… is not mapped".** A collaboration that Curator lists from its
+  albums' tags keeps its row in Curator's own data folder. An update for it named that folder, no player has it, so
+  it was "not mapped" and the update became a scan of the whole library. Curator's own folders are never sent to a
+  player now. An update that names nothing else is not queued at all.
+- **"Title is required" when saving tags.** Save collected every element on the page that carries the field marker,
+  not only the boxes of the tag editor. The Keep buttons of a changed-.nfo comparison carry it too, and a button has
+  no value, so after looking at a comparison the save sent an empty title. It could also have sent an empty year or
+  genre when the comparison listed those. Save now reads the tag editor's own boxes and nothing else.
+- **Guest credits with other punctuation.** "deadmau5 feat․ Rob Swire" uses a one dot leader instead of a full stop
+  and slipped through as a collaboration. A guest word now counts wherever it stands alone, and "with" and "w/" are
+  guest words too ("The Animals with Sonny Boy Williamson").
+- **A collaboration entry is called what its albums print.** It was named after the first album it was made for,
+  which may have gone back to its artist since, leaving "Boris feat. Uniform" as the name of Boris & Uniform.
+
 ## v4.7.6 — 2026-12-06 — Genres from MusicBrainz are the ones most users agree on
 
 - **"_private Tag 1" as a genre.** An artist's genres come from MusicBrainz "tags", which are free text any user can

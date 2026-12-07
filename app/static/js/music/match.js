@@ -48,6 +48,13 @@ function stashProposal() {
     }
 }
 
+// The boxes of the tag editor, and nothing else on the page. Other things carry the same marker: the Keep buttons
+// of a changed-.nfo comparison, the lock pins, the key buttons in Settings. A button has no value, so reading those
+// too sent an empty title ("Title is required") and could have emptied any other tag a comparison happened to list.
+function tagEditorInputs(marker) {
+    return [...document.querySelectorAll(`#editor input[${marker}], #editor select[${marker}], #editor textarea[${marker}]`)];
+}
+
 async function saveTags() {
     if (state.proposal && state.album && (state.proposal.tracks || []).length) {
         await saveProposedTags();
@@ -56,7 +63,7 @@ async function saveTags() {
     const chosen = selectedTracks();
     if (chosen.length > 1) {
         const fields = {};
-        document.querySelectorAll("[data-bulk]").forEach((input) => {
+        tagEditorInputs("data-bulk").forEach((input) => {
             if (input.dataset.touched === "1" && input.value.trim()) fields[input.dataset.bulk] = input.value;
         });
         await api("/api/tracks/bulk", { method: "POST", body: { track_ids: chosen.map((track) => track.id), fields } });
@@ -77,8 +84,8 @@ async function saveTags() {
         return;
     }
     const body = { extra: {} };
-    document.querySelectorAll("[data-field]").forEach((input) => { body[input.dataset.field] = input.value; });
-    document.querySelectorAll("[data-extra]").forEach((input) => { body.extra[input.dataset.extra] = input.value; });
+    tagEditorInputs("data-field").forEach((input) => { body[input.dataset.field] = input.value; });
+    tagEditorInputs("data-extra").forEach((input) => { body.extra[input.dataset.extra] = input.value; });
     const data = await api(`/api/tracks/${track.id}`, { method: "PUT", body });
     if (data.warnings && data.warnings.length) notify(data.warnings.join(" "), "warning");
     else notify("Tags saved.", "info");
