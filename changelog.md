@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.7.8 — 2026-12-07 — One entry for a pairing that MusicBrainz lists both ways
+
+- **Two entries with the same name.** MusicBrainz lists some pairings as one artist: "Waylon Jennings & Willie
+  Nelson" has an id of its own, and the folder of that name carries it. Other releases of theirs credit the two
+  artists apart. For those Curator looked for a collaboration with the same two members, found none (the folder has
+  an id, so it was not counted as one), and made a second entry beside the folder, even for an album that sits in
+  that very folder.
+- **A folder that carries the printed credit as its name is the home for all of them**, whether it has an id of its
+  own or not. The albums go under it and the second entry is removed at the next start. This is checked before a
+  new entry is made, and by a scan when it reads such an album.
+
 ## v4.7.7 — 2026-12-06 — A collaboration no longer starts a full player scan, and Save tags reads only its own boxes
 
 - **A full Kodi scan for "/data/collaborations/… is not mapped".** A collaboration that Curator lists from its

@@ -344,10 +344,47 @@ def _homes(conn=None):
     return {key: value[0] for key, value in homes.items()}
 
 
-def home_for(conn, ids):
-    """The artist a release with these album-artist ids is listed under, when that collaboration exists already."""
+def _named_folders(conn=None):
+    """Artist name (normalised) -> the artist with that name that has a folder in the library.
+
+    MusicBrainz lists some pairings as one artist ("Waylon Jennings & Willie Nelson" has an id of its own) and still
+    credits other releases of theirs to the two artists apart. Both kinds belong under the one folder that carries
+    the pairing's name, whether that folder has an id or not."""
+    from resonance.fields import norm_name
+
+    sql = "SELECT id::text AS id, name, path FROM artists ORDER BY created_at"
+    rows = conn.execute(sql).fetchall() if conn is not None else db.fetchall(sql)
+    found = {}
+    for row in rows:
+        key = norm_name(row.get("name"))
+        if key and not is_own_path(row.get("path")):
+            found.setdefault(key, row["id"])
+    return found
+
+
+def release_credit_text(tracks):
+    """The album artist as the files of a release print it."""
+    for track in tracks or []:
+        raw = track.get("tags") if isinstance(track.get("tags"), dict) else None
+        if raw is None and isinstance(track.get("raw"), dict):
+            raw = track["raw"]
+        text = str((raw or {}).get("albumartist") or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def home_for(conn, ids, text=""):
+    """The artist a release with these album-artist ids is listed under, when that collaboration exists already:
+    the folder that carries the printed credit as its name, else the entry with the same members."""
     if len(ids or ()) < 2:
         return None
+    if text:
+        from resonance.fields import norm_name
+
+        named = _named_folders(conn).get(norm_name(text))
+        if named:
+            return named
     return _homes(conn).get(frozenset(str(item) for item in ids))
 
 
@@ -420,7 +457,10 @@ def assign_albums():
         "SELECT al.id::text AS id, al.artist_id::text AS artist_id, al.path, al.credit, al.credit_text, ar.path AS artist_path "
         "FROM albums al JOIN artists ar ON ar.id = al.artist_id "
         "WHERE al.credit <> '[]'::jsonb OR left(ar.path, %s) = %s ORDER BY al.created_at", (len(root), root))
+    from resonance.fields import norm_name
+
     homes = _homes()
+    named = _named_folders()
     on = enabled()
     folders = None
     changed = 0
@@ -436,7 +476,8 @@ def assign_albums():
                     db.execute("UPDATE albums SET artist_id = %s, updated_at = NOW() WHERE id = %s", (back, album["id"]))
                     changed += 1
             continue
-        home = homes.get(key)
+        # A folder that carries the credit as its name comes first, whatever id it has: no second entry beside it.
+        home = named.get(norm_name(album.get("credit_text"))) or homes.get(key)
         if not home:
             name = (album.get("credit_text") or " & ".join(item.get("name") or "" for item in credit)).strip() or "Collaboration"
             path = os.path.join(own_root(), hashlib.sha1("|".join(sorted(key)).encode()).hexdigest()[:16])

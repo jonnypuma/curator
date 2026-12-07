@@ -1351,7 +1351,7 @@ def _scan_album(artist_id, artist_path, album_path, settings, mode, reread=False
             # Several credited artists: the album is listed under that collaboration, whatever folder it is in.
             from resonance import collab
 
-            home = collab.home_for(conn, collab.release_credit_ids(collected))
+            home = collab.home_for(conn, collab.release_credit_ids(collected), collab.release_credit_text(collected))
             if home:
                 artist_id = home
         review = None
