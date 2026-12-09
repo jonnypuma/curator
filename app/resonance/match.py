@@ -812,7 +812,10 @@ def fill_stored_release(album_id):
         artist_mbid = None
         from resonance import collab
 
-        collab.refresh_quietly([artist["id"]])
+        try:
+            collab.refresh_albums([artist["id"]])
+        except Exception:
+            logger.info("collaboration credit after a match", exc_info=True)
     if artist_mbid and not artist.get("musicbrainz_artist_id"):
         try:
             if db.artist_mbid_blocked(artist_mbid, artist.get("name"), artist["id"]):

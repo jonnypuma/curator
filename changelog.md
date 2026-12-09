@@ -1,5 +1,67 @@
 # Changelog
 
+## v4.8.4 — 2026-12-09 — Leftovers of a combine are kept, and a slow movie import says where its time goes
+
+- **Combine split albums keeps what it cannot merge.** A file of a part whose name is already in the folder that stays
+  (a second cover, an .nfo, a .cue or a log) is moved into "Left over from combining/<folder name>" inside the folder
+  that stays, never overwriting, so you can look through it and keep what you want. Undo puts these back too. Scans
+  skip that folder.
+- **Merge show folders keeps second copies.** When the better copy took the place of the kept episode's file, the
+  second copies listed on the old episode were dropped from the library until the next scan found them again,
+  probing them anew. A second copy that moved while its episode's main file stayed behind is now listed on the
+  same episode of the show that stays.
+- **A Kodi clean waits for Kodi to be well.** A clean asked for by a held update ran against a Kodi that could not
+  read its library, failed after about a minute and a half, and held up the check that sends the held updates.
+- **Reading one movie is timed step by step** (waiting for other work on it, the artwork of a replaced file, the
+  folder listing, local artwork, saving), so an import that is slow names the slow step in Time per step.
+
+## v4.8.3 — 2026-12-09 — A review of the new tools: safer merges and combines, faster scans
+
+A read through everything added in the last days found these, now fixed.
+
+**Files**
+
+- **Merge show folders, Keep the better copy:** the copy in the folder that stays was sent to the recycle bin before
+  the better one had arrived. A cancel, a full disk or a failed move left the episode with no file. The better copy
+  is now moved in first, next to the old one, checked, and only then does the old one go. If anything fails both
+  stay where they were. Clashes are settled after every other file has moved, the free-space check counts them, and
+  two files of the old folder that land on one name are no longer treated as a clash.
+- **A stopped merge** no longer removes the old folder with the subtitles and artwork still in it.
+- **A copy across disks whose original cannot be removed** is now counted as moved, so its episode follows it.
+- **Combine split albums:** a combine that failed part way kept no undo record. It is now written before anything
+  else can fail. A folder that still holds a file after the combine (a cover or an .nfo with a namesake in the folder
+  that stays) is kept instead of going with the folder; only folders left with nothing in them are removed. A folder
+  inside one of the parts that is an album of its own is left alone.
+
+**Collaborations and discs**
+
+- **A pairing's folder could be given one member's MusicBrainz id**, and an id you cleared on purpose came back. The
+  repair that puts back ids lost in 4.7.1 to 4.7.4 now runs once and never again.
+- **A scan filed albums under a collaboration with the setting off**, or for a guest credit ("A feat. B"). It now
+  follows the same rules as the rest.
+- **Matching an album that credits several artists** ran the whole-library collaboration pass and up to 80 paced
+  MusicBrainz lookups per album. It now only stores that album's credit.
+- **An unused collaboration entry is removed** only when no scan is running and it has not been touched for ten
+  minutes, so an album being filed under it at that moment is never taken with it.
+- **Writing an .nfo no longer brings back a release match you cleared**, from the old file.
+- **Disc folders listed as albums** are folded back only when neither is locked and both are the same release.
+- **Not duplicates** is respected by the catch-all of the Duplicate window too.
+
+**Players and searches**
+
+- **Held player updates are sent after a restart.** They waited in memory only, so after a restart they stayed held
+  until some other update succeeded. They are also never trimmed with the failed ones, however long a player is down.
+- **The Radarr, Sonarr and Lidarr queue no longer stops** when the database drops a connection.
+
+**Speed**
+
+- **The collaboration pass is about three times faster** on a large library: it resolved Curator's data folder on
+  disk for every row. On a test library of 30,000 albums and 300,000 tracks a pass went from 1.5 s to 0.4 s, and
+  the album assignment from 1.3 s to 0.05 s. A scan runs it once instead of twice, and a new index serves the query
+  for albums with several artists.
+- **An artist is no longer read twice in a scan** because one of its albums has CD1 and CD2 folders. Only discs that
+  are still split into albums are a reason, and the step stops when the scan is cancelled.
+
 ## v4.8.2 — 2026-12-07 — A Duplicate pill is never empty, whatever differs between the two
 
 - **Still an empty window.** Two copies of one release both carried the Duplicate pill, and the window behind it

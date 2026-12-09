@@ -2112,16 +2112,18 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
             art_stem = head
     previous = _previous_movie(unit, known_movies)
     if previous:
-        hold(previous["id"])
+        with job.timed("Waiting for other work on the movie"):
+            hold(previous["id"])
     old_paths = list((previous or {}).get("parts") or []) or ([previous["path"]] if previous and previous.get("path") else [])
     replaced = files_replaced(old_paths, unit["files"])
     if replaced and art_stem:
-        moved = artwork.retarget_sidecars(
-            folder, _video_stems(old_paths), art_stem, _other_videos(folder, unit["files"]),
-        )
-        listings.pop(folder, None)
-        if moved:
-            job.log(f"Renamed {len(moved)} artwork file{'s' if len(moved) != 1 else ''} for {os.path.basename(main or folder)}")
+        with job.timed("Artwork files of a replaced file"):
+            moved = artwork.retarget_sidecars(
+                folder, _video_stems(old_paths), art_stem, _other_videos(folder, unit["files"]),
+            )
+            listings.pop(folder, None)
+            if moved:
+                job.log(f"Renamed {len(moved)} artwork file{'s' if len(moved) != 1 else ''} for {os.path.basename(main or folder)}")
     if replaced and previous and previous.get("path") and previous["path"] != unit["path"]:
         store.retarget_movie(previous["id"], unit["path"], folder)
         known_movies.pop(previous["path"], None)
@@ -2129,7 +2131,8 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
         previous["path"] = unit["path"]
         previous["folder"] = folder
         known_movies[unit["path"]] = previous
-    names = artwork.listing(folder, listings)
+    with job.timed("Listing the movie folder"):
+        names = artwork.listing(folder, listings)
     release = naming.release_nfo_dir(folder, unit.get("files") or [], unit.get("root") or "")
     release_nfo = os.path.join(release, f"{os.path.basename(release)}.nfo") if release else ""
     candidates = []
@@ -2143,7 +2146,8 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
         candidates.extend(["movie.nfo", f"{os.path.basename(folder)}.nfo"])
     nfo_path = release_nfo if release_nfo and os.path.isfile(release_nfo) else _first_existing(folder, names, candidates)
     nfo_time = nfo.mtime(nfo_path) if nfo_path else None
-    art = artwork.movie(folder, art_stem, own_folder=unit["own"], cache={folder: names})
+    with job.timed("Reading local artwork"):
+        art = artwork.movie(folder, art_stem, own_folder=unit["own"], cache={folder: names})
 
     file_id, file_changed = (None, False)
     for part in unit["files"]:
@@ -2212,8 +2216,9 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
     if naming.part_dir_number(str(values.get("title") or "").strip()) is not None:
         # "CD2" is a disc folder, not the movie: an earlier scan, or an .nfo written from it, left it as the title.
         values["title"] = parsed["title"]
-    store.claim_wanted_movie(ids.get("tmdb"), unit["path"], folder)
-    movie_id, inserted = store.save_movie(values)
+    with job.timed("Saving the movie"):
+        store.claim_wanted_movie(ids.get("tmdb"), unit["path"], folder)
+        movie_id, inserted = store.save_movie(values)
     hold(movie_id)
     if replaced and file_id and release_facts:
         store.apply_release_names(file_id, release_facts)

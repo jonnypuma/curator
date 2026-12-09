@@ -35,6 +35,18 @@ _abort = {player: threading.Event() for player in PLAYERS}
 _clean_due = {player: False for player in PLAYERS}
 _unwell = {player: 0.0 for player in PLAYERS}      # when a player last failed its health check; 0 while it is well
 HEALTH_RECHECK = 60
+_held_seen = {player: 0.0 for player in PLAYERS}
+
+
+def _has_held(player):
+    from resonance import db
+
+    try:
+        return bool(db.fetchone(
+            "SELECT 1 AS hit FROM work_queue WHERE lane = 'library' AND kind = %s AND status = 'failed' "
+            "AND (payload->>'held')::boolean IS TRUE LIMIT 1", (player,)))
+    except Exception:
+        return False
 
 
 class _Unwell(RuntimeError):
@@ -55,7 +67,15 @@ def _recover(player):
     """A player that was unwell is asked again once a minute. When it is well, what was held for it is queued again."""
     import time as _time
 
-    if not _unwell.get(player) or _time.time() - _unwell[player] < HEALTH_RECHECK:
+    if not _unwell.get(player):
+        # After a restart nothing in memory says the player was unwell, but held updates may still wait for it.
+        if _time.time() - _held_seen.get(player, 0.0) < HEALTH_RECHECK:
+            return
+        _held_seen[player] = _time.time()
+        if not _has_held(player):
+            return
+        _unwell[player] = 1.0                     # long ago: asked again right away
+    if _time.time() - _unwell[player] < HEALTH_RECHECK:
         return
     if _health_problem(player):
         _unwell[player] = _time.time()
@@ -796,6 +816,7 @@ def keep_failed(player, row, error, held=False):
         """
         DELETE FROM work_queue WHERE id IN (
             SELECT id FROM work_queue WHERE lane = 'library' AND kind = %s AND status = 'failed'
+              AND (payload->>'held')::boolean IS NOT TRUE
             ORDER BY created_at DESC OFFSET %s)
         """,
         (player, FAILED_KEPT),
@@ -980,6 +1001,12 @@ def _worker_step(player):
     """Claim and run one job, or wait a moment for one."""
     _abort[player].clear()
     row = _claim(player)
+    if not row and _clean_due[player] and _unwell.get(player):
+        # The player cannot read its library: a clean would only fail. Wait for it to be well, then clean.
+        _recover(player)
+        _wake[player].wait(5)
+        _wake[player].clear()
+        return
     if not row and _clean_due[player]:
         if updates_finished(player):
             _run_deferred_clean(player)

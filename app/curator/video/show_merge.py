@@ -7,6 +7,7 @@ that stays, so what the library knows about them (status, watched, metadata, loc
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -15,6 +16,8 @@ from curator.video import delete, naming
 from resonance import db
 from resonance.errors import AppError
 from resonance.paths import inside
+
+logger = logging.getLogger(__name__)
 
 KEEP_FOLDER = "|keep-folder"      # leave the emptied folder on disk
 BEST = "|best"                    # where both folders hold a file of the same name, keep the better one
@@ -221,7 +224,11 @@ def _move_file(source, target):
     except AppError:
         _forget(part)
         raise
-    os.remove(source)
+    try:
+        os.remove(source)
+    except OSError as exc:
+        # The copy is in place and checked: count it as moved, and leave the original for the user.
+        logger.warning("copied %s, but the original could not be removed: %s", source, exc)
 
 
 def _forget(path):
@@ -310,37 +317,81 @@ def repoint(keep_id, drop_id, done):
             conn.execute("UPDATE tv_episodes SET playcount = GREATEST(COALESCE(playcount, 0), %s), updated_at = NOW() WHERE id = %s",
                          (int(row["playcount"] or 0), twin["id"]))
             if twin["path"] == row["path"]:
-                # The better copy took the place of the kept show's file: that episode now has this file.
+                # The better copy took the place of the kept show's file: that episode now has this file. Second copies
+                # the old row had move with it first, or the delete would take them along.
                 conn.execute("UPDATE tv_episodes SET file_id = %s WHERE id = %s", (row["file_id"], twin["id"]))
+                conn.execute(
+                    "INSERT INTO episode_copies (episode_id, path, file_id) SELECT %s, path, file_id FROM episode_copies "
+                    "WHERE episode_id = %s ON CONFLICT (episode_id, path) DO NOTHING", (twin["id"], row["id"]))
                 conn.execute("DELETE FROM tv_episodes WHERE id = %s", (row["id"],))
             else:
                 _fold_episode(conn, row["id"], twin["id"])
+        # A second copy that moved while its episode's main file stayed behind (it lost a clash): the copy goes to the
+        # same episode of the show that stays, so it is not taken along when the old show leaves the library.
+        conn.execute(
+            """
+            UPDATE episode_copies c SET episode_id = k.id
+            FROM tv_episodes o, tv_episodes k
+            WHERE c.episode_id = o.id AND o.show_id = %s AND c.path = ANY(%s)
+              AND k.show_id = %s AND k.season_number = o.season_number AND k.episode_number = o.episode_number
+              AND NOT EXISTS (SELECT 1 FROM episode_copies x WHERE x.episode_id = k.id AND x.path = c.path)
+            """,
+            (drop_id, news, keep_id))
     return adopted
 
 
-def _settle_clashes(todo, title, log):
-    """Keep the better copy of each video that is in both folders. Returns the extra moves this makes."""
+def _replace_with(source, target):
+    """Put source in the place of target. The better copy is first brought next to the target and checked, and only
+    then does the copy that was there go (to the recycle bin when it is on): a failure leaves the target as it was."""
     from resonance import trash
 
-    extra = []
+    part = target + _PART
+    if os.path.lexists(part):
+        raise AppError(f"{part} is in the way")
+    _move_file(source, part)
+    try:
+        trash.discard(target, kind="episode", reason="Show merge: replaced by the better copy from the other folder")
+        os.rename(part, target)
+    except Exception:
+        if not os.path.lexists(target) and os.path.isfile(part):
+            os.rename(part, target)            # the better copy takes the place anyway
+        elif os.path.isfile(part) and not os.path.lexists(source):
+            _move_file(part, source)           # put it back where it came from
+        raise
+
+
+def _settle_clashes(todo, title, log, cancel=None):
+    """Keep the better copy of each video that is in both folders. Runs after every other file has moved.
+    Returns the (source, target) pairs that moved."""
+    from resonance import trash
+
+    done = []
     for item in todo["conflicts"]:
-        if not item["video"]:
+        if cancel is not None and cancel.is_set():
+            break
+        # Only a real clash: a file on disk in the folder that stays. Two files of the old folder that would land on
+        # one name are not settled here; the second simply stays where it is.
+        if not item["video"] or not os.path.isfile(item["target"]):
             continue
         if item.get("winner") == "incoming":
             if not os.path.isfile(item["source"]) or not os.path.getsize(item["source"]):
                 log(f"{title}: {item['name']} left as it is, the copy that should replace it cannot be read")
                 continue
-            trash.discard(item["target"], kind="episode", reason="Show merge: replaced by the better copy from the other folder")
-            extra.append(item)
+            try:
+                _replace_with(item["source"], item["target"])
+            except (AppError, OSError) as exc:
+                log(f"{title}: {item['name']} was left as it is ({exc})")
+                continue
+            done.append((item["source"], item["target"]))
             log(f"{title}: {item['name']} replaced by the better copy ({item['incoming']} over {item['existing']})")
         else:
-            if not os.path.isfile(item["target"]) or not os.path.getsize(item["target"]):
+            if not os.path.getsize(item["target"]):
                 log(f"{title}: {item['name']} left in the old folder, the copy that should stay cannot be read")
                 continue
             trash.discard(item["source"], kind="episode", reason="Show merge: the folder that stays had the better copy")
             log(f"{title}: {item['name']} deleted from the old folder, the folder that stays has the better copy "
                 f"({item['existing']} over {item['incoming']})")
-    return extra
+    return done
 
 
 def apply_one(drop_id, dest, log, cancel=None):
@@ -353,15 +404,15 @@ def apply_one(drop_id, dest, log, cancel=None):
     todo = plan(keep_id, drop_id)
     keep, drop = todo["keep"], todo["drop"]
     title = keep["title"] or "Show"
-    if not todo["same_disk"] and todo["size_bytes"] > shutil.disk_usage(keep["path"]).free * 0.95:
-        raise AppError(f"Not enough free space in {keep['path']} for {_gb(todo['size_bytes'])}")
-    moves = list(todo["moves"])
-    if BEST.strip("|") in flags:
-        moves += _settle_clashes(todo, title, log)
+    best = BEST.strip("|") in flags
+    needed = todo["size_bytes"] + (sum(item["size"] for item in todo["conflicts"] if item["video"] and item.get("winner") == "incoming")
+                                   if best else 0)
+    if not todo["same_disk"] and needed > shutil.disk_usage(keep["path"]).free * 0.95:
+        raise AppError(f"Not enough free space in {keep['path']} for {_gb(needed)}")
     done = []
     stopped = False
     try:
-        for item in moves:
+        for item in todo["moves"]:
             if cancel is not None and cancel.is_set():
                 stopped = True
                 break
@@ -369,6 +420,9 @@ def apply_one(drop_id, dest, log, cancel=None):
             done.append((item["source"], item["target"]))
             if item["video"]:
                 log(f"{title}: moved {item['name']}")
+        if best and not stopped:
+            done += _settle_clashes(todo, title, log, cancel)
+            stopped = cancel is not None and cancel.is_set()
     finally:
         # Whatever did move is recorded, also when a later file failed.
         try:
@@ -379,7 +433,10 @@ def apply_one(drop_id, dest, log, cancel=None):
     log(f"{title}: {_count(len(done), 'file')} moved from {drop['path']} into {keep['path']}, "
         f"{_count(adopted, 'episode')} kept {'its' if adopted == 1 else 'their'} status and watched marks")
     left = videos_left(drop["path"])
-    if left:
+    if stopped and not left:
+        log(f"{title}: the merge was stopped, so {drop['path']} and what is still in it stay where they are. "
+            "Run the merge again to finish it.")
+    elif left:
         why = "the merge was stopped" if stopped else "the folder that stays already has files with those names"
         log(f"{title}: {_count(left, 'video')} still in {drop['path']} because {why}. That folder stays in the library.")
     else:
@@ -426,12 +483,14 @@ def groups():
         ([item for members in sets for item in members],),
     )
     by_id = {row["id"]: dict(row) for row in rows}
-    found = []
+    found, placed = [], set()
     for members in sets:
         shows = sorted((by_id[item] for item in members if item in by_id),
                        key=lambda row: (-int(row["episodes"] or 0), -int(row["size_bytes"] or 0), row["path"] or ""))
+        shows = [row for row in shows if row["id"] not in placed]
         if len(shows) < 2:
             continue
+        placed.update(row["id"] for row in shows)
         keep, drops = shows[0], []
         for row in shows[1:]:
             entry = {"id": row["id"], "path": row["path"], "episodes": row["episodes"]}

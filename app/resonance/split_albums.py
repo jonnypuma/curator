@@ -208,9 +208,12 @@ def plan(album_ids, keep_id=None):
     keep, others = _checked(album_ids, keep_id)
     moves, left = [], []
     taken = set()
+    nested = _nested_albums(others)
     for row in others:
         for rel in _files(row["path"]):
             source = os.path.join(row["path"], rel)
+            if any(source.startswith(folder + os.sep) for folder in nested):
+                continue                                  # a folder inside it is an album of its own
             target = os.path.join(keep["path"], rel)
             item = {"source": source, "target": target, "audio": _is_audio(rel), "album_id": row["id"]}
             if os.path.lexists(target) or os.path.normcase(target) in taken:
@@ -219,6 +222,63 @@ def plan(album_ids, keep_id=None):
                 taken.add(os.path.normcase(target))
                 moves.append(item)
     return {"keep": keep, "others": others, "moves": moves, "left": left}
+
+
+def _nested_albums(rows):
+    """Album folders that sit inside one of these folders."""
+    found = []
+    for row in rows:
+        base = os.path.normpath(row["path"])
+        for item in db.fetchall("SELECT path FROM albums WHERE left(path, %s) = %s", (len(base) + 1, base + os.sep)):
+            found.append(os.path.normpath(item["path"]))
+    return found
+
+
+def _leftovers(folder):
+    """Files still in a folder after a combine (any name, hidden ones too)."""
+    found = 0
+    for _base, _dirs, names in os.walk(folder):
+        found += len(names)
+    return found
+
+
+LEFTOVERS = "Left over from combining"
+
+
+def _set_aside(folder, keep_path):
+    """Move every file still in folder into keep_path/LEFTOVERS/<folder name>/, never overwriting. Returns the moves,
+    in the shape of the combine's own, so undo puts them back too."""
+    base = os.path.join(keep_path, LEFTOVERS, os.path.basename(os.path.normpath(folder)))
+    moved = []
+    for root, _dirs, names in os.walk(folder):
+        for name in names:
+            source = os.path.join(root, name)
+            target = os.path.join(base, os.path.relpath(source, folder))
+            stem, ext = os.path.splitext(target)
+            number = 2
+            while os.path.lexists(target):
+                target = f"{stem} ({number}){ext}"
+                number += 1
+            _move(source, target)
+            moved.append({"source": source, "target": target, "audio": False, "album_id": ""})
+    return moved
+
+
+def _add_to_record(record_id, moves, removed):
+    """Add moves to a combine's undo record that was already written."""
+    import json
+
+    if not record_id:
+        return
+    try:
+        body, path = _record(record_id)
+        body["moves"] = (body.get("moves") or []) + [{"source": item["source"], "target": item["target"], "audio": False}
+                                                    for item in moves]
+        body["removed"] = list(removed)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(body, handle, ensure_ascii=False, indent=1)
+    except (AppError, OSError, ValueError):
+        logger.exception("could not add the set-aside files to the undo record")
 
 
 def _guard(path):
@@ -252,10 +312,13 @@ def combine(album_ids, keep_id=None):
     for row in [keep, *others]:
         _guard(row["path"])
     moved = []
+    failed = None
     try:
         for item in todo["moves"]:
             _move(item["source"], item["target"])
             moved.append(item)
+    except (AppError, OSError) as exc:
+        failed = exc
     finally:
         # The library follows every file that did move, also when a later one failed.
         audio = [item for item in moved if item["audio"]]
@@ -265,20 +328,36 @@ def combine(album_ids, keep_id=None):
                     "UPDATE tracks t SET file_path = m.new, album_id = %s FROM unnest(%s::text[], %s::text[]) AS m(old, new) "
                     "WHERE t.file_path = m.old",
                     (keep["id"], [item["source"] for item in audio], [item["target"] for item in audio]))
-    removed, kept_folders = [], []
+    # Written before anything else can go wrong, so a combine that stopped half way can still be taken back.
+    record = remember(keep, others, moved, [])
+    if failed is not None:
+        raise AppError(f"Stopped after {len(moved)} files: {failed}. What moved can be undone from Combined earlier.")
+    removed, kept_folders, kept_aside = [], [], []
     for row in others:
         if db.fetchone("SELECT 1 AS hit FROM tracks WHERE album_id = %s LIMIT 1", (row["id"],)) or folder_has_audio(row["path"]):
             kept_folders.append(row["path"])        # a file with the same name was already in the folder that stays
             continue
         db.execute("DELETE FROM albums WHERE id = %s", (row["id"],))
+        if _leftovers(row["path"]):
+            # Artwork, an .nfo, a .cue or a log that has a namesake in the folder that stays. It is not thrown away:
+            # it goes into a folder for it inside the folder that stays, where it can be looked through and kept.
+            try:
+                kept_aside += _set_aside(row["path"], keep["path"])
+            except (AppError, OSError) as exc:
+                logger.info("could not set aside what was left in %s: %s", row["path"], exc)
+                kept_folders.append(row["path"])
+                continue
+        if _leftovers(row["path"]):
+            kept_folders.append(row["path"])
+            continue
         try:
-            from resonance import trash
-
-            trash.discard(row["path"], kind="album", reason="Album folder left without audio after its tracks were combined into one folder")
+            shutil.rmtree(row["path"])               # empty folders only: every file in it was moved
             removed.append(row["path"])
         except OSError as exc:
             logger.info("could not remove %s: %s", row["path"], exc)
             kept_folders.append(row["path"])
+    if kept_aside:
+        _add_to_record(record, kept_aside, removed)
     try:
         from resonance import completeness, history
 
@@ -287,9 +366,9 @@ def combine(album_ids, keep_id=None):
                        f"{len([item for item in moved if item['audio']])} tracks from {len(others)} other folders moved into this one")
     except Exception:
         logger.info("after combining a split album", exc_info=True)
-    record = remember(keep, others, moved, removed)
     return {"keep_id": keep["id"], "path": keep["path"], "tracks": len([item for item in moved if item["audio"]]),
             "files": len(moved), "left": len(todo["left"]), "removed": removed, "kept_folders": kept_folders,
+            "set_aside": len(kept_aside), "aside_folder": os.path.join(keep["path"], LEFTOVERS) if kept_aside else "",
             "undo": record}
 
 

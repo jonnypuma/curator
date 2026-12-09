@@ -178,6 +178,12 @@ def _release_pairs(listed, only=None):
     # each time they disagreed (another edition, another track count, one typed "compilation" and one "album") the
     # pill opened an empty window. A pill always has something behind it now, with what differs said in the reason.
     paired = {str(item) for key in seen for item in key}
+    try:
+        # A pair marked Not duplicates stays hidden, also when both are still marked because of a third copy.
+        dismissed = {frozenset((str(row["album_a"]), str(row["album_b"])))
+                     for row in db.fetchall("SELECT album_a, album_b FROM dismissed_album_duplicates")}
+    except Exception:
+        dismissed = set()
     for reason, bucket in (("Same MusicBrainz release", by_release), ("Same artist and title", by_name)):
         for group in bucket.values():
             marked = [item for item in group if item["duplicate_release"]]
@@ -188,7 +194,7 @@ def _release_pairs(listed, only=None):
                     if str(left["id"]) in paired and str(right["id"]) in paired:
                         continue
                     key = frozenset((str(left["id"]), str(right["id"])))
-                    if key in seen:
+                    if key in seen or key in dismissed:
                         continue
                     seen.add(key)
                     paired.update((str(left["id"]), str(right["id"])))

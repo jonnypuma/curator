@@ -116,6 +116,7 @@ async function combineSplitAlbums() {
             const done = await api("/api/split-albums/combine", { method: "POST", body: { album_ids: group.folders.map((folder) => folder.id), keep_id: group.keep_id } });
             kept.push(done.path);
             tracks += Number(done.tracks) || 0;
+            if (Number(done.set_aside)) notify(`${group.title}: ${done.set_aside} file${Number(done.set_aside) === 1 ? "" : "s"} with a name already in the folder that stays (artwork, .nfo, .cue) ${Number(done.set_aside) === 1 ? "was" : "were"} kept in “${done.aside_folder}”. Look through them and delete what you do not need.`, "info");
             if ((done.kept_folders || []).length) notify(`${group.title}: ${done.kept_folders.length} folder${done.kept_folders.length === 1 ? " was" : "s were"} left, a file with the same name was already in the folder that stays.`, "warning");
         } catch (error) {
             failed += 1;

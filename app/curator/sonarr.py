@@ -318,6 +318,8 @@ def search_missing(tvdb_id, season=None, episode_number=None, tmdb_id=None):
                 "unmonitored": 0, "action": "added", "search": bool(cfg.get("search", True)),
                 "season": None if season is None else int(season),
                 "episode": None if episode_number is None else int(episode_number)}
+    if season is None:
+        episode_number = None        # an episode number means nothing without its season
     episodes = _api("GET", "/episode", url, key, params={"seriesId": series["id"]}, timeout=60) or []
     ids, unmonitored = missing_episode_ids(episodes, season, episode_number)
     title = series.get("title") or "the show"

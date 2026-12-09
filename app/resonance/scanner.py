@@ -213,7 +213,8 @@ AUDIO_EXTS = {
 }
 from resonance.fields import DISC_FOLDER as DISC_ONLY, DISC_IN_NAME as DISC_RE  # noqa: E402  CD 1, Disc 2, Digital Media 01
 SIDECAR_DIRS = {"extrafanart", "artwork", "art", "scans", "extras"}
-SKIP_DIRS = {"lost+found", "@eadir", ".trash", "extrafanart", "artwork", "art", "scans", "_archive"}
+SKIP_DIRS = {"lost+found", "@eadir", ".trash", "extrafanart", "artwork", "art", "scans", "_archive",
+             "left over from combining"}
 # Album / wrapper / disc / files. One level misses a release folder inside the album folder.
 AUDIO_NEST_DEPTH = 3
 
@@ -221,6 +222,7 @@ AUDIO_NEST_DEPTH = 3
 def scan(job_id, force=False, mode="incremental", roots=None, verbose=False, albums=None):
     from resonance.settings import verbose_enabled
 
+    scan_started = time.time()
     mode = normalize_scan_mode(mode)
     if verbose_enabled():
         verbose = True
@@ -328,7 +330,7 @@ def scan(job_id, force=False, mode="incremental", roots=None, verbose=False, alb
         _artist_workers = max(1, min(4, int(os.environ.get("CMM_ARTIST_WORKERS", "4").strip() or "4")))
 
         _cancelled = False
-        disc_sets_before = disc_set_folders(fresh=True)
+        disc_sets_before = split_disc_folders()
 
         def _scan_one_artist(args):
             index, artist_path = args
@@ -408,6 +410,10 @@ def scan(job_id, force=False, mode="incremental", roots=None, verbose=False, alb
         # Disc sets the tags show only now that their folders are indexed: read those artists once more, so the discs
         # are one album when this scan ends and not after the next one.
         for artist_path in _artists_with_new_disc_sets(seen_artists, disc_sets_before):
+            from resonance.jobs import cancelled as _scan_cancelled
+
+            if _scan_cancelled():
+                break
             try:
                 artist_id, album_paths, album_errors, stats, _album_failures = _scan_artist(artist_path, settings, "full", progress)
             except Exception:
@@ -653,7 +659,8 @@ def scan(job_id, force=False, mode="incremental", roots=None, verbose=False, alb
             scan_refresh.after_scan("music", roots, refresh_before, progress.log)
         from resonance import collab
 
-        found = collab.refresh_quietly()
+        # The metadata step already worked them out for the whole library in this scan, after every id was written.
+        found = 0 if collab.refreshed_since(scan_started) else collab.refresh_quietly()
         if found:
             progress.log(f"Collaborations: {found} artist folder{'s' if found != 1 else ''} updated from the album tags.")
         progress.end_stage()
@@ -2353,6 +2360,9 @@ def fold_disc_albums():
         SELECT c.id::text AS id, c.path, p.id::text AS parent
         FROM albums c JOIN albums p ON p.path = regexp_replace(rtrim(c.path, '/'), '/[^/]+$', '')
         WHERE p.id <> c.id
+          AND NOT COALESCE(c.locked, FALSE) AND NOT COALESCE(p.locked, FALSE)
+          AND (c.musicbrainz_release_id IS NULL OR p.musicbrainz_release_id IS NULL
+               OR c.musicbrainz_release_id = p.musicbrainz_release_id)
         """
     )
     by_parent = {}
@@ -2389,9 +2399,22 @@ def _under(path, folder):
     return path == folder or path.startswith(folder + os.sep)
 
 
+def split_disc_folders():
+    """Folders whose discs the tags say are one album while the library still lists them as albums of their own."""
+    try:
+        roots = {os.path.normpath(root) for root in music_roots()}
+        return frozenset(os.path.normpath(row["parent"]) for row in db.fetchall(_SPLIT_DISCS_SQL)
+                         if row.get("parent") and os.path.normpath(row["parent"]) not in roots)
+    except Exception:
+        logger.info("could not read which disc sets are still split", exc_info=True)
+        return frozenset()
+
+
 def _artists_with_new_disc_sets(artist_paths, before):
-    """The artist folders that hold a disc set the tags did not show before this scan indexed it."""
-    fresh = disc_set_folders(fresh=True) - set(before or ())
+    """The artist folders that hold a disc set that is still split into albums and was not before this scan. An album
+    that is already one album with CD1, CD2 folders in it is not a reason to read its artist again."""
+    disc_set_folders(fresh=True)
+    fresh = split_disc_folders() - set(before or ())
     if not fresh:
         return []
     return [artist for artist in artist_paths if any(_under(folder, artist) for folder in fresh)]

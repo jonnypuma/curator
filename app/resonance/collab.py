@@ -221,6 +221,23 @@ def _foreign_own_id(artist_name, own_id, found):
 _ONE_ID = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 
 
+def _ids_restored(done=False):
+    """Whether the one-time repair of restore_ids has run. It puts back ids that 4.7.1 to 4.7.4 took off. Run on
+    every pass, it would also give back an id the user cleared on purpose, or give a pairing's folder the id of one
+    member when its albums are tagged with that one only."""
+    from resonance.paths import config_dir
+
+    marker = os.path.join(config_dir(), "collab-ids-restored")
+    if done:
+        try:
+            with open(marker, "w", encoding="utf-8") as handle:
+                handle.write("done")
+        except OSError:
+            logger.info("could not write %s", marker, exc_info=True)
+        return True
+    return os.path.exists(marker)
+
+
 def restore_ids():
     """Give an artist folder that has no MusicBrainz id the id its own albums carry. Returns how many.
 
@@ -284,7 +301,8 @@ def refresh_albums(artist_ids=None):
         f"SELECT al.id::text AS id, al.credit, al.credit_text FROM albums al "
         f"WHERE (al.credit <> '[]'::jsonb OR al.id = ANY(%s::uuid[])) {scope}",
         ([album for album, wanted in found.items() if wanted],) + params)
-    _name_from_musicbrainz(found, {row["id"]: row.get("credit") for row in stored})
+    if artist_ids is None:
+        _name_from_musicbrainz(found, {row["id"]: row.get("credit") for row in stored})
     changed = 0
     for row in stored:
         current = _as_list(row.get("credit"))
@@ -297,14 +315,27 @@ def refresh_albums(artist_ids=None):
     return changed
 
 
+_own_root = {}
+_last_refresh = {"at": 0.0}
+
+
 def own_root():
     """Where a collaboration that has no folder in the library keeps its row: a folder Curator owns, outside the
-    music folders, so no scan ever takes it for music or removes it."""
-    import os
+    music folders, so no scan ever takes it for music or removes it.
 
-    from resonance.paths import data_dir
+    Worked out once per DATA_DIR: it is asked for every row of every pass, and resolving the folder on disk each
+    time made a pass over a large library take seconds."""
+    key = os.environ.get("DATA_DIR", "/data")
+    if key not in _own_root:
+        from resonance.paths import data_dir
 
-    return os.path.join(data_dir(), "collaborations")
+        _own_root[key] = os.path.join(data_dir(), "collaborations")
+    return _own_root[key]
+
+
+def refreshed_since(moment):
+    """True when a whole-library refresh finished after this time (time.time())."""
+    return _last_refresh["at"] >= float(moment or 0)
 
 
 def is_own_path(path):
@@ -374,18 +405,33 @@ def release_credit_text(tracks):
     return ""
 
 
+_homes_cache = {"at": 0.0, "named": {}, "homes": {}}
+HOMES_KEPT = 60
+
+
+def _cached_homes(conn):
+    import time
+
+    now = time.time()
+    if now - _homes_cache["at"] > HOMES_KEPT:
+        _homes_cache.update({"at": now, "named": _named_folders(conn), "homes": _homes(conn)})
+    return _homes_cache["named"], _homes_cache["homes"]
+
+
+def forget_homes():
+    _homes_cache["at"] = 0.0
+
+
 def home_for(conn, ids, text=""):
     """The artist a release with these album-artist ids is listed under, when that collaboration exists already:
-    the folder that carries the printed credit as its name, else the entry with the same members."""
-    if len(ids or ()) < 2:
+    the folder that carries the printed credit as its name, else the entry with the same members. None when the
+    setting is off or the credit is a guest credit ("A feat. B"): the album then stays with the artist of its folder."""
+    if len(ids or ()) < 2 or not enabled() or not is_pairing(text, []):
         return None
-    if text:
-        from resonance.fields import norm_name
+    from resonance.fields import norm_name
 
-        named = _named_folders(conn).get(norm_name(text))
-        if named:
-            return named
-    return _homes(conn).get(frozenset(str(item) for item in ids))
+    named, homes = _cached_homes(conn)
+    return named.get(norm_name(text)) or homes.get(frozenset(str(item) for item in ids))
 
 
 # A guest word, wherever it stands alone: followed by anything that is not a letter, so "feat. X", "feat X" and the
@@ -511,9 +557,14 @@ def assign_albums():
         (len(root), root),
     )
     # An entry Curator made that no album is listed under any more has nothing left to show.
-    gone = db.fetchall(
-        "DELETE FROM artists ar WHERE left(ar.path, %s) = %s AND NOT EXISTS (SELECT 1 FROM albums al WHERE al.artist_id = ar.id) "
-        "RETURNING ar.path", (len(root), root))
+    forget_homes()
+    from resonance.library import _scan_is_running
+
+    # Not while a scan runs (it may be filing an album under the entry in a transaction not visible here), and not an
+    # entry touched in the last minutes: a DELETE would take the album with it through the foreign key.
+    gone = [] if _scan_is_running() else db.fetchall(
+        "DELETE FROM artists ar WHERE left(ar.path, %s) = %s AND ar.updated_at < NOW() - interval '10 minutes' "
+        "AND NOT EXISTS (SELECT 1 FROM albums al WHERE al.artist_id = ar.id) RETURNING ar.path", (len(root), root))
     for row in gone:
         try:
             if is_own_path(row["path"]) and os.path.isdir(row["path"]) and not os.listdir(row["path"]):
@@ -599,6 +650,15 @@ def _credits_by_name():
 
 
 def refresh(artist_ids=None):
+    changed = _refresh(artist_ids)
+    if artist_ids is None:
+        import time
+
+        _last_refresh["at"] = time.time()
+    return changed
+
+
+def _refresh(artist_ids=None):
     """Work out the credit of every collaboration album and the members of every artist folder (or of those named).
     Returns how many rows changed.
 
@@ -607,10 +667,12 @@ def refresh(artist_ids=None):
     from resonance.fields import norm_name
 
     changed = refresh_albums(artist_ids)
-    try:
-        changed += restore_ids()
-    except Exception:
-        logger.exception("putting artist ids back")
+    if artist_ids is None and not _ids_restored():
+        try:
+            changed += restore_ids()
+            _ids_restored(True)
+        except Exception:
+            logger.exception("putting artist ids back")
     scope = "" if artist_ids is None else "AND ar.id = ANY(%s::uuid[])"
     params = () if artist_ids is None else ([str(item) for item in artist_ids],)
     rows = db.fetchall(
@@ -648,7 +710,8 @@ def refresh(artist_ids=None):
         f"SELECT ar.id::text AS id, ar.name, ar.members, ar.musicbrainz_artist_id::text AS own, ar.locked, ar.locked_fields "
         f"FROM artists ar WHERE (ar.members <> '[]'::jsonb OR ar.musicbrainz_artist_id IS NULL) {scope}",
         params)
-    _name_from_musicbrainz(found, {row["id"]: row.get("members") for row in stored})
+    if artist_ids is None:
+        _name_from_musicbrainz(found, {row["id"]: row.get("members") for row in stored})
     by_name = _credits_by_name()
     for row in stored:
         wanted = found.get(row["id"], [])
@@ -667,6 +730,8 @@ def refresh(artist_ids=None):
             continue
         db.execute("UPDATE artists SET members = %s::jsonb, updated_at = NOW() WHERE id = %s", (json.dumps(target), row["id"]))
         changed += 1
+    if artist_ids is not None:
+        return changed                 # the library-wide steps run at start-up and at the end of each scan
     try:
         name_folders_again()
     except Exception:

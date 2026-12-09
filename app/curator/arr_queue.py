@@ -187,7 +187,14 @@ def stop():
 
 def _worker():
     while not _stop.is_set():
-        row = _claim()
+        try:
+            row = _claim()
+        except Exception:
+            # A dropped connection or Postgres restarting: wait and try again instead of ending the thread, which
+            # stopped every Radarr, Sonarr and Lidarr search until Curator was restarted.
+            logger.exception("ARR queue could not read its next item; trying again in 10 seconds")
+            _stop.wait(10)
+            continue
         if not row:
             _wake.wait(5)
             _wake.clear()

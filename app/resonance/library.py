@@ -1486,7 +1486,7 @@ def fill_blank_from_nfo(kind, item_id):
     for change in ((read or {}).get("diff") or {}).get("changes") or []:
         target, row_id, field = change.get("kind"), change.get("id"), change.get("field")
         columns = _MUSIC_KEEP.get(target) or {}
-        if not row_id or field not in columns or field in _NOT_FILLED.get(target, set()):
+        if not row_id or field not in columns or field in _NOT_FILLED.get(target, set()) or field.startswith("musicbrainz"):
             continue
         if not _nfo_blank(change.get("database")) or _nfo_blank(change.get("file")):
             continue

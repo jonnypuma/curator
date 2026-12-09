@@ -1126,3 +1126,7 @@ UPDATE artists SET genres = ARRAY(SELECT g FROM unnest(genres) AS g WHERE left(g
 WHERE EXISTS (SELECT 1 FROM unnest(genres) AS g WHERE left(g, 1) = '_');
 UPDATE albums SET genres = ARRAY(SELECT g FROM unnest(genres) AS g WHERE left(g, 1) <> '_')
 WHERE genres IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(genres) AS g WHERE left(g, 1) = '_');
+
+-- v4.8.3: the tracks that credit several album artists, read by every collaboration pass.
+CREATE INDEX IF NOT EXISTS tracks_several_albumartists_idx ON tracks (album_id)
+    WHERE position(';' in COALESCE(tags->>'musicbrainz_albumartistid', '')) > 0;
