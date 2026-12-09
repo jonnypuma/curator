@@ -270,10 +270,11 @@ function paintScrapeMatch() {
         return;
     }
     const one = missing.length === 1 && missing[0].id;
+    const noun = missing[0].kind === "movie" ? "movie" : "show";
     host.classList.remove("hidden");
     host.innerHTML = `<p class="restore-warning">${missing.length === rows.length
         ? "This needs a match before it can be scraped. Curator will not guess the title."
-        : `${missing.length} ${missing.length === 1 ? "show has" : "shows have"} no match and will be skipped.`} ${missing.slice(0, 20).map((row) => escapeHtml(row.title)).join(", ")}${missing.length > 20 ? `, and ${missing.length - 20} more` : ""}</p>
+        : `${missing.length} ${missing.length === 1 ? `${noun} has` : `${noun}s have`} no match and will be skipped.`} ${missing.slice(0, 20).map((row) => escapeHtml(row.title)).join(", ")}${missing.length > 20 ? `, and ${missing.length - 20} more` : ""}</p>
         ${one ? `<p><button type="button" class="btn-ghost" data-action="video-scrape-fix" data-kind="${missing[0].kind}" data-id="${escapeHtml(missing[0].id)}">Fix match</button></p>` : ""}`;
 }
 

@@ -942,8 +942,10 @@ function paintQueueRing(queue) {
     const scanBusy = !!(queue.library_busy || (state.scan && state.scan.status === "running") || (state.videoScan && state.videoScan.status === "running"));
     const flush = document.getElementById("queue-flush");
     if (flush) {
-        flush.disabled = !imports || !!queue.running || scanBusy;
-        flush.title = scanBusy ? "Available when the running scan finishes." : "Run the waiting imports now.";
+        flush.disabled = !imports || !!queue.running;
+        flush.title = scanBusy
+            ? "Pause the running library scan, run the waiting imports, then let the scan go on."
+            : "Run the waiting imports now.";
     }
     document.getElementById("queue-clear").disabled = !clearable;
 }

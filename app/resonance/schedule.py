@@ -142,7 +142,6 @@ def _locked_pass(item):
         (label, scan_mode),
     )
     fingerprint_count = 0
-    lyric_albums = 0
     from resonance import jobs as music_jobs
 
     music_jobs.bind_pause(scan_row["id"])
@@ -163,12 +162,12 @@ def _locked_pass(item):
             outbound.scan_done("music", status, message, "scheduled")
         except Exception:
             logger.exception("could not send the scan notification")
+        # Missing lyrics are fetched by the scan itself when Download missing lyrics during a scan is on.
         fingerprint_count = _fingerprint_unmatched()
-        lyric_albums = _lyrics_missing()
         from resonance import audit
 
         audit.unchecked()
-        summary = f"{scan_mode.capitalize()} scan finished. Fingerprints {fingerprint_count}. Lyric albums {lyric_albums}."
+        summary = f"{scan_mode.capitalize()} scan finished. Fingerprints {fingerprint_count}."
         db.execute(
             """
             UPDATE work_jobs
@@ -234,23 +233,6 @@ def _fingerprint_unmatched():
             checked += 1
     _record("fingerprint", checked, len(albums))
     return checked
-
-
-def _lyrics_missing():
-    from resonance import db, lyrics
-
-    albums = db.fetchall(
-        """
-        SELECT DISTINCT album_id FROM tracks
-        WHERE lyrics_type IS NULL OR lyrics_type = 'none'
-        """
-    )
-    written = 0
-    for album in albums:
-        result = lyrics.fetch_album(album["album_id"], only_missing=True)
-        written += result.get("written") or 0
-    _record("lyrics", written, len(albums))
-    return len(albums)
 
 
 def _record(kind, processed, total):

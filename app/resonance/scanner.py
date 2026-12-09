@@ -175,6 +175,9 @@ def _scan_selected_albums(progress, targets, roots, settings, mode, force):
             _fill_missing_metadata(progress, roots, scope_ids, skipped_albums if mode == "incremental" else None)
         with progress.timed("Missing artwork"):
             _fill_missing_artwork(progress, roots, scope_ids, skipped_albums if mode == "incremental" else None)
+    if load_settings().get("lyrics_during_scan") is True:
+        with progress.timed("Missing lyrics"):
+            _fill_missing_lyrics(progress, roots, scope_ids, skipped_albums if mode == "incremental" else None)
     # A scan of chosen albums writes only their files, also in a deep scan with Rewrite all on.
     with progress.timed(".nfo files"):
         _nfos_from_scan(progress, roots, mode, selected_ids if mode == "deep" else scope_ids, only=True)
@@ -616,6 +619,12 @@ def scan(job_id, force=False, mode="incremental", roots=None, verbose=False, alb
             _note_scan_items(progress, lookup_ids)
             _fill_missing_metadata(progress, roots, changed_ids, left_alone)
             _fill_missing_artwork(progress, roots, changed_ids, left_alone)
+        if load_settings().get("lyrics_during_scan") is True:
+            _fill_missing_lyrics(
+                progress, roots,
+                lookup_ids if mode == "incremental" else None,
+                skipped_albums if mode == "incremental" else None,
+            )
         # An incremental scan records countries, duplicates, upgrades and original years for the albums it added or
         # read again (and their copies); full and deep scans look at every album.
         _record_catalogue_notes(progress, list(lookup_ids) if mode == "incremental" else None)
@@ -747,7 +756,8 @@ class _Progress:
 
     # The stage names the progress bar shows (static/js/core/scan.js PHASE_LABELS).
     STAGE_LABELS = {"directory": "Directory walk", "delta": "Changed files", "musicbrainz": "MusicBrainz",
-                    "sidecars": "Sidecar audit", "metadata": "Metadata", "artwork": "Artwork", "nfo": "Write .nfo"}
+                    "sidecars": "Sidecar audit", "metadata": "Metadata", "artwork": "Artwork", "lyrics": "Lyrics",
+                    "nfo": "Write .nfo"}
 
     def _stage(self, phase):
         """When the scan moves to another stage, write how long the one it leaves took."""
@@ -3819,6 +3829,65 @@ def _note_scan_items(progress, album_ids):
         jobs.note_items(progress.job_id, job_history.items_result([row["label"] for row in rows], len(ids)))
     except Exception:
         logger.exception("could not name the scanned albums")
+
+
+def _fill_missing_lyrics(progress, roots, album_ids=None, skipped=None):
+    """Fetch lyrics for tracks that have none (Lyrica first when set up, then LRCLIB).
+
+    album_ids limits the pass to those albums. None checks every album under roots.
+    """
+    from resonance import lyrics
+    from resonance.jobs import ScanCancelled
+
+    if album_ids is not None and not album_ids:
+        note = _with_skip("No new or changed albums", skipped)
+        progress.log(f"Lyrics: {note}.", phase="lyrics", message=note)
+        return 0
+    clause = " OR ".join(["al.path LIKE %s ESCAPE '\\'"] * len(roots)) or "TRUE"
+    params = [like_prefix(root) for root in roots]
+    scope = ""
+    if album_ids is not None:
+        scope = " AND al.id = ANY(%s::uuid[])"
+        params.append(db.uuid_array(album_ids))
+    albums = db.fetchall(
+        f"""
+        SELECT al.id, al.title, ar.name AS artist_name
+        FROM albums al
+        LEFT JOIN artists ar ON ar.id = al.artist_id
+        WHERE ({clause}){scope}
+          AND EXISTS (
+              SELECT 1 FROM tracks t
+              WHERE t.album_id = al.id AND (t.lyrics_type IS NULL OR t.lyrics_type NOT IN ('lrc', 'txt'))
+          )
+        ORDER BY ar.name, al.title
+        """,
+        params,
+    )
+    total = len(albums)
+    if not total:
+        note = _with_skip("No tracks are missing lyrics", skipped)
+        progress.log(f"Lyrics: {note}.", phase="lyrics", message=note)
+        return 0
+    progress.log(f"Lyrics: {total} albums have tracks without lyrics", phase="lyrics",
+                 message=_with_skip("Missing lyrics", skipped))
+    written = 0
+    for done, album in enumerate(albums, start=1):
+        _checkpoint()
+        label = f"{album.get('artist_name') or 'Artist'} — {album.get('title') or 'Album'}"
+        try:
+            result = lyrics.fetch_album(str(album["id"]), only_missing=True)
+            count = int(result.get("written") or 0)
+            if count:
+                written += count
+                progress.log(f"Lyrics: {label}: written for {count} tracks")
+        except ScanCancelled:
+            raise
+        except Exception as exc:
+            progress.log(f"Lyrics: {label}: {exc}")
+        progress.update(done, total, _with_skip(f"Lyrics {label}", skipped), "lyrics")
+    progress.log(f"Lyrics: written for {written} tracks in {total} albums", phase="lyrics",
+                 message=f"Lyrics written for {written} tracks")
+    return written
 
 
 def _fill_missing_artwork(progress, roots, album_ids=None, skipped=None):

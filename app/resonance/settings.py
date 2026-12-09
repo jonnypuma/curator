@@ -221,6 +221,7 @@ DEFAULTS = {
     "artwork_lookup_modes": {"incremental": False, "full": False, "deep": False, "forced": False},
     "refresh_discography_during_scan": True,
     "fill_missing_during_scan": True,
+    "lyrics_during_scan": False,
     "scan_refresh_metadata": False,
     "scan_refresh_artwork": False,
     "scan_refresh_dry_run": False,
@@ -834,6 +835,7 @@ def _normalize(data, strict_paths=False):
     )
     merged["refresh_discography_during_scan"] = _flag(data.get("refresh_discography_during_scan", True))
     merged["fill_missing_during_scan"] = _flag(data.get("fill_missing_during_scan", True))
+    merged["lyrics_during_scan"] = _flag(data.get("lyrics_during_scan", False))
     merged["scan_refresh_metadata"] = _flag(data.get("scan_refresh_metadata", False))
     merged["scan_refresh_artwork"] = _flag(data.get("scan_refresh_artwork", False))
     merged["scan_refresh_dry_run"] = _flag(data.get("scan_refresh_dry_run", False))

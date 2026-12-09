@@ -12,6 +12,7 @@ function loadSettings() {
             if (!state.settings && cfg) {
                 state.settings = cfg;
                 if (cfg.fill_missing_during_scan != null) state.fillMissingDuringScan = cfg.fill_missing_during_scan !== false;
+                if (cfg.lyrics_during_scan != null) state.lyricsDuringScan = cfg.lyrics_during_scan === true;
                 if (cfg.sort_ignore_the != null) state.sortIgnoreThe = cfg.sort_ignore_the !== false;
             }
             settingsSettled = Boolean(state.settings);
@@ -223,6 +224,8 @@ function renderSettings() {
             <p class="muted">A full or deep scan copies blank MusicBrainz fields onto an album that already has a release id. Titles, artist names, and track numbers that are already stored stay as they are. An incremental deep scan does this only when this is on, and only for albums that are new or changed. An album with no release id is left for Find metadata.</p>
             <label class="choice"><input type="checkbox" id="fill-missing-during-scan" ${cfg.fill_missing_during_scan !== false ? "checked" : ""}> Download missing metadata and artwork during a scan</label>
             <p class="muted">After the sidecar audit, a scan fills a blank biography or album review and downloads artwork that is still missing. It looks for every type checked under Artwork to fetch. An incremental deep scan only does this for albums that are new or changed, and for their artists. A full or deep scan still checks the whole library. A shorter biography is replaced when Use the longest biography is on, unless you edited that biography yourself. Turn this off to leave those steps out of the scan.</p>
+            <label class="choice"><input type="checkbox" id="lyrics-during-scan" ${cfg.lyrics_during_scan === true ? "checked" : ""}> Download missing lyrics during a scan</label>
+            <p class="muted">After the artwork step, a scan fetches lyrics for tracks that have no .lrc or .txt file, from Lyrica when it is set up under Lyrics and from LRCLIB. An incremental deep scan only does this for albums that are new or changed. A full or deep scan checks every album in the scanned folders, and asks again for tracks no source had lyrics for, so it can take a long time. This applies to scheduled scans too.</p>
             <label class="choice"><input type="checkbox" id="scan-refresh-metadata" ${cfg.scan_refresh_metadata ? "checked" : ""}> Update client libraries for items with updated metadata</label>
             <label class="choice"><input type="checkbox" id="scan-refresh-artwork" ${cfg.scan_refresh_artwork ? "checked" : ""}> Update client libraries for items with updated artwork</label>
             <label class="choice"><input type="checkbox" id="scan-refresh-dry" ${cfg.scan_refresh_dry_run ? "checked" : ""}> Dry run: only log what would be refreshed</label>
@@ -1066,6 +1069,8 @@ function rememberSettingsForm() {
     const refreshDiscography = document.getElementById("refresh-discography-during-scan");
     if (fillMb) state.settings.fill_mb_metadata_during_incremental = fillMb.checked;
     if (fillMissing) state.settings.fill_missing_during_scan = fillMissing.checked;
+    const lyricsScan = document.getElementById("lyrics-during-scan");
+    if (lyricsScan) state.settings.lyrics_during_scan = lyricsScan.checked;
     if (limitedArtwork) state.settings.limited_artwork_during_scan = limitedArtwork.checked;
     const musicShape = document.getElementById("music-scan-fix-shape");
     if (musicShape) state.settings.scan_fix_art_shape_music = musicShape.checked;
@@ -1250,6 +1255,7 @@ async function saveSettings(options) {
     try {
         state.settings = await api("/api/settings", { method: "PUT", body });
         state.fillMissingDuringScan = state.settings.fill_missing_during_scan !== false;
+        state.lyricsDuringScan = state.settings.lyrics_during_scan === true;
         applyScanSteps();
         state.clearKeys = {};
         state.musicPaths = state.settings.music_paths || state.musicPaths;

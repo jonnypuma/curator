@@ -447,11 +447,7 @@ def _stage():
 
 
 def force_flush():
-    from resonance import scan_queue
-    from resonance.errors import AppError
-
-    if scan_queue.library_busy():
-        raise AppError("A scan is already running. Force scan now is available when it finishes.", 409)
+    """Run the waiting imports now. A running library scan is paused for them and goes on afterwards (_when_due)."""
     with _cache_lock:
         if not _cache["count"]:
             return False

@@ -141,7 +141,7 @@ const ASSET_GROUPS = [
         ["bottom", "Bottom — bottom.jpg"],
     ]],
 ];
-const PHASES = ["directory", "delta", "musicbrainz", "sidecars", "metadata", "artwork", "nfo"];
+const PHASES = ["directory", "delta", "musicbrainz", "sidecars", "metadata", "artwork", "lyrics", "nfo"];
 const RESOLUTION_PRESETS = [
     ["small", "Small (up to 500 px)", 500],
     ["medium", "Medium (up to 700 px)", 700],

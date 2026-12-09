@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.8.9 — 2026-12-10 — Missing lyrics during a scan, Force scan now during a scan, and "movie" in the scrape window
+
+- **Force scan now works while a library scan runs.** The button in the Queue window was greyed out until the running scan finished. It now pauses the library scan, runs the waiting imports, and lets the scan go on, the same as when the import timer runs out during a scan.
+- **Download missing lyrics during a scan.** A new setting under Settings → Music → During a scan, off by default. When it is on, a music scan you start yourself or a schedule starts fetches lyrics for tracks without an .lrc or .txt file after the artwork step: Lyrica first when it is set up, then LRCLIB. An incremental deep scan only does this for new or changed albums; a full or deep scan checks every album in the scanned folders. The scan window shows a Lyrics step while it runs.
+- **Scheduled scans follow that setting.** A scheduled music scan used to fetch missing lyrics for the whole library after every run, whatever the settings said, and a scan you started yourself never did. Both now do it only when the setting is on.
+- **Scrape window wording.** When some of the picked movies have no match, the note now says "1 movie has no match and will be skipped" instead of calling them shows.
+
 ## v4.8.8 — 2026-12-09 — Lyrica as the lyrics source, and a search box in Settings
 
 - **Search settings.** The Settings window has a search box beside its tabs. Typing shows the matching settings of

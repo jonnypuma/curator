@@ -95,6 +95,7 @@ async def system():
             "connections": connections.snapshot(),
             "connection_notices": connections.notices(),
             "fill_missing_during_scan": cfg.get("fill_missing_during_scan", True) is not False,
+            "lyrics_during_scan": cfg.get("lyrics_during_scan") is True,
             "memory": memory.snapshot(),
             "keys": {
                 "lastfm": bool(cfg.get("lastfm_key")),

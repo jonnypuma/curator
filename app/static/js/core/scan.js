@@ -162,6 +162,7 @@ async function pollSystem() {
         noteLidarr(data);
         noteConnections(data);
         if (data.fill_missing_during_scan != null) state.fillMissingDuringScan = data.fill_missing_during_scan !== false;
+        if (data.lyrics_during_scan != null) state.lyricsDuringScan = data.lyrics_during_scan === true;
         applyScanSteps();
         const lidarrPending = !!(data.lidarr && data.lidarr.pending);
         const running = data.scan && data.scan.status === "running";
@@ -684,10 +685,22 @@ function fillMissingDuringScan() {
     return true;
 }
 
+function lyricsDuringScan() {
+    if (state.lyricsDuringScan != null) return state.lyricsDuringScan === true;
+    return !!(state.settings && state.settings.lyrics_during_scan === true);
+}
+
+// The music scan's steps, without the ones its settings leave out.
+function musicScanPhases() {
+    const fill = fillMissingDuringScan();
+    const lyrics = lyricsDuringScan();
+    return PHASES.filter((phase) => (fill || (phase !== "metadata" && phase !== "artwork")) && (lyrics || phase !== "lyrics"));
+}
+
 function applyScanSteps() {
-    const on = fillMissingDuringScan();
-    document.querySelectorAll("#scan-steps [data-phase='metadata'], #scan-steps [data-phase='artwork']").forEach((step) => {
-        step.classList.toggle("hidden", !on);
+    const phases = musicScanPhases();
+    document.querySelectorAll("#scan-steps [data-phase='metadata'], #scan-steps [data-phase='artwork'], #scan-steps [data-phase='lyrics']").forEach((step) => {
+        step.classList.toggle("hidden", !phases.includes(step.dataset.phase));
     });
 }
 
@@ -696,7 +709,7 @@ function renderScanModal(scan) {
     const modal = document.getElementById("scan-modal");
     if (modal.classList.contains("hidden")) return;
     applyScanSteps();
-    const phases = fillMissingDuringScan() ? PHASES : PHASES.filter((phase) => phase !== "metadata" && phase !== "artwork");
+    const phases = musicScanPhases();
     const current = phases.indexOf(scan.phase);
     document.querySelectorAll("#scan-steps span").forEach((step) => {
         if (step.classList.contains("hidden")) {
@@ -1113,6 +1126,7 @@ const PHASE_LABELS = {
     sidecars: "Sidecar audit",
     metadata: "Metadata",
     artwork: "Artwork",
+    lyrics: "Lyrics",
     walk: "Folders and files",
     read: "Folders and files",
     lookup: "Metadata and artwork",
@@ -1137,7 +1151,7 @@ function scanPhasePlan(scan) {
             || cfg[scan.media === "tv" ? "scan_fix_art_shape_tv" : "scan_fix_art_shape_movies"] !== false;
         return ["walk", "read"].concat(fill ? ["lookup"] : []).concat(clean ? ["cleanart"] : []).concat(trailers && !parallel ? ["trailers"] : []).concat(["nfo"]);
     }
-    return fillMissingDuringScan() ? PHASES.slice() : PHASES.filter((phase) => phase !== "metadata" && phase !== "artwork");
+    return musicScanPhases();
 }
 
 const VIDEO_FILE_WALK = 0.15;
