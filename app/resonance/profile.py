@@ -197,8 +197,10 @@ def mbid_hint(remote, artist):
 
 
 def _biography_text(source, page, record, info, name, wiki_url, hint):
+    from resonance.fields import readable_text
+
     if source == "allmusic":
-        return clean_text((page or {}).get("biography"), 20000)
+        return readable_text((page or {}).get("biography")) or None
     if source == "theaudiodb":
         return _plain((record or {}).get("strBiographyEN"))
     if source == "lastfm":
@@ -207,7 +209,7 @@ def _biography_text(source, page, record, info, name, wiki_url, hint):
     if source == "wikipedia":
         from resonance.sources import wikipedia
 
-        return clean_text(wikipedia.for_artist(name, wiki_url, hint), 20000)
+        return readable_text(wikipedia.for_artist(name, wiki_url, hint)) or None
     return ""
 
 
@@ -451,7 +453,9 @@ def _plain(value):
     text = lastfm.formatted_bio(value)
     if not text or text.lower() in {"null", "none"} or lastfm.is_disambiguation(text) or len(text) < 80:
         return None
-    return text[:8000]
+    from resonance.fields import readable_text
+
+    return readable_text(text)
 
 
 def _remote_by_name(name):

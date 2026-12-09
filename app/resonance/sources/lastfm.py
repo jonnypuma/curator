@@ -113,7 +113,9 @@ def plain_bio(html):
     text = formatted_bio(html)
     if is_disambiguation(text) or len(text) < 80:
         return None
-    return text[:8000]
+    from resonance.fields import readable_text
+
+    return readable_text(text)
 
 
 def formatted_bio(value):

@@ -344,6 +344,35 @@ function toggleArtistBio() {
     renderCenter();
 }
 
+// Paragraphs to show: the text's own, or for a long text without any, a few sentences each.
+function bioParagraphs(text) {
+    const source = String(text || "").replace(/\r\n?/g, "\n").trim();
+    const blocks = source.split(/\n\s*\n/).map((block) => block.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+    if (blocks.length !== 1 || source.includes("\n") || source.length < 800) return blocks;
+    const short = /(?:^|\s)(?:St|Mr|Mrs|Ms|Dr|Jr|Sr|vs|No|Vol|feat|ft|etc|Inc|Ltd|Co|Mt|[A-Z])\.$/;
+    const sentences = [];
+    let start = 0;
+    const pattern = /[.!?]["”’)]?\s+(?=["“‘(]?[A-Z0-9])/g;
+    let match;
+    while ((match = pattern.exec(source))) {
+        const end = match.index + match[0].trimEnd().length;
+        if (short.test(source.slice(Math.max(start, end - 12), end))) continue;
+        sentences.push(source.slice(start, end).trim());
+        start = match.index + match[0].length;
+    }
+    if (start < source.length) sentences.push(source.slice(start).trim());
+    const out = [];
+    let current = "";
+    sentences.forEach((sentence) => {
+        if (current && current.length + sentence.length > 600) {
+            out.push(current);
+            current = sentence;
+        } else current = current ? `${current} ${sentence}` : sentence;
+    });
+    if (current) out.push(current);
+    return out;
+}
+
 function biographyBlock(artist) {
     const collapsed = !!state.bioCollapsed;
     const toggle = bioToggleButton();
@@ -357,7 +386,9 @@ function biographyBlock(artist) {
             </div>
         </div>`;
     }
-    const body = `<p class="bio">${escapeHtml(artist.biography || "No biography stored yet.")}</p>`;
+    const body = artist.biography
+        ? bioParagraphs(artist.biography).map((part) => `<p class="bio">${escapeHtml(part)}</p>`).join("")
+        : `<p class="bio">No biography stored yet.</p>`;
     return `<div class="artist-bio${collapsed ? " is-collapsed" : ""}">
         <div class="bio-head">
             <h3>Biography</h3>

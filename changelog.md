@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.8.6 — 2026-12-09 — Artist biographies in paragraphs
+
+- **A biography is no longer one wall of text.** Some sources (Last.fm, TheAudioDB) send a long biography without
+  any paragraph breaks. Such a text is now split into paragraphs of a few sentences each, at the ends of
+  sentences: "St. Joseph", "vs." and initials such as "J. Mascis" are not taken as ends. Paragraphs the source has
+  are kept.
+- **A long biography ends at a whole sentence.** A biography longer than Curator keeps was cut in the middle of a
+  word. It now ends after the last whole sentence, and the limit for Last.fm and TheAudioDB is raised from 8,000 to
+  20,000 characters, so most biographies are kept whole.
+- Biographies saved before this version are shown in paragraphs on the artist page without being changed. Find
+  metadata fetches the longer text again.
+
 ## v4.8.5 — 2026-12-09 — A movie import no longer waits half a minute, and the scan log can be copied
 
 - **The 30 seconds of every movie import.** After the files of a scan are read, files no longer used by any movie,

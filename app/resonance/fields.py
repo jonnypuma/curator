@@ -52,6 +52,67 @@ def clean_text(value, limit=None):
     return text
 
 
+# Words that end in a full stop without ending the sentence ("St. Joseph", "Mr. Bungle", "vs. Her Space Holiday").
+_NOT_A_SENTENCE_END = {"st", "mr", "mrs", "ms", "dr", "jr", "sr", "vs", "no", "vol", "feat", "ft", "etc", "inc", "ltd",
+                       "co", "mt", "ft", "approx", "e.g", "i.e", "u.s", "u.k", "a.k.a", "dj"}
+_SENTENCE_END = re.compile(r'(?<=[.!?])["”’)]?\s+(?=["“‘(]?[A-Z0-9])')
+
+
+def sentences(text):
+    """Split prose into sentences, keeping abbreviations such as "St." and "vs." inside their sentence."""
+    parts, start = [], 0
+    for match in _SENTENCE_END.finditer(text):
+        before = text[start:match.start()].rstrip('"”’)')
+        word = before.rsplit(None, 1)[-1].rstrip(".!?").lower() if before.strip() else ""
+        if word in _NOT_A_SENTENCE_END or (len(word) == 1 and word.isalpha()):
+            continue                                   # "St. Joseph", "J. Mascis": not the end of a sentence
+        parts.append(text[start:match.start()].strip() + text[match.start():match.end()].rstrip())
+        start = match.end()
+    tail = text[start:].strip()
+    if tail:
+        parts.append(tail)
+    return [part.strip() for part in parts if part.strip()]
+
+
+def readable_text(value, limit=20000, paragraph=600):
+    """A biography or review that reads: paragraphs kept where the source has them, a wall of text broken into
+    paragraphs of a few sentences, and a text that is too long cut at the end of a sentence instead of mid-word."""
+    text = str(value or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        return ""
+    blocks = [re.sub(r"[ \t]*\n[ \t]*", " ", block).strip() for block in re.split(r"\n\s*\n", text)]
+    blocks = [block for block in blocks if block]
+    if len(blocks) == 1 and "\n" not in text.strip() and len(text) > paragraph + 200:
+        grouped, current = [], ""
+        for sentence in sentences(blocks[0]):
+            if current and len(current) + len(sentence) > paragraph:
+                grouped.append(current)
+                current = sentence
+            else:
+                current = f"{current} {sentence}".strip()
+        if current:
+            grouped.append(current)
+        blocks = grouped
+    out = "\n\n".join(blocks)
+    if limit and len(out) > limit:
+        kept, size = [], 0
+        for block in out.split("\n\n"):
+            parts = sentences(block)
+            whole = []
+            for sentence in parts:
+                if size + len(sentence) + 2 > limit:
+                    break
+                whole.append(sentence)
+                size += len(sentence) + 1
+            if whole:
+                kept.append(" ".join(whole))
+                size += 1
+            if len(whole) < len(parts):
+                break
+        out = "\n\n".join(kept) if kept else out[:limit].rsplit(" ", 1)[0] + " …"
+    return out.strip()
+
+
 def genre_name(value):
     """A genre label. Bare ID3 genre numbers such as 17 are not names."""
     text = clean_text(value, 80)
