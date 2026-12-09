@@ -19,7 +19,7 @@ The most important things Curator does:
 3. **Dolby Vision conversion from Profile 7 to Profile 8.1.**
 4. **Episode splitting** for files that hold more than one episode, with automatic renaming and scanning of the split files and a way to restore the original.
 5. **Subtitle syncing tool** with live preview, automatic sync (alass), and OCR for picture subtitles (VobSub and PGS), plus subtitle search and download from OpenSubtitles.
-6. **Synced-lyrics editor** for music, with LRCLIB lyrics lookup.
+6. **Synced-lyrics editor** for music, with lyrics lookup on LRCLIB or, optionally, a Lyrica service you run yourself.
 7. **Radarr, Sonarr, Lidarr and Bazarr integration**: the whole path from a finished download to a Kodi, Jellyfin, Plex, Emby or Navidrome library update.
 8. **Missing and upgrade lookups** through Radarr, Sonarr and Lidarr for missing media or better quality.
 9. **Advanced duplicate tools** for movies, TV and music.
@@ -114,6 +114,8 @@ image you choose is removed as soon as the image is saved with the music. You ca
 into place and updates the paths it had saved. Files it cannot move are left where they are and keep working.
 
 The image includes ffmpeg, ffprobe, MediaInfo, dovi_tool, mkvtoolnix, yt-dlp, tesseract, and alass (automatic subtitle sync; the alass release is x86-64 only, so on other CPUs the image builds without it and the Automatic button is hidden). yt-dlp is downloaded when the image is built, newest release, and Deno is included because yt-dlp needs a JavaScript runtime to read YouTube. YouTube changes often, so an old yt-dlp stops working. If trailer or theme song downloads start failing (the log line names the yt-dlp version and says when it is old), open **About** (click the Curator name at the top left) and press **Update yt-dlp** next to the yt-dlp row (the button glows while GitHub lists a newer release). Curator downloads the newest release from GitHub, checks it against the SHA-256 list published with that release, starts it once to make sure it runs, and keeps it in `cache/bin/`. From then on it runs whichever of that copy and the image's yt-dlp is newer, so a later image rebuild is not held back by it. About links to the project page, <https://github.com/jonnypuma/curator>, and also says how old the installed version is and whether GitHub lists a newer release (it asks GitHub when the window opens, at most once every six hours, and sends nothing from your install); the Health list there warns when the version is more than four months old. Below it, **Slow requests** lists every request that took two seconds or more since Curator started (the newest 50), with when it ran and how long it took. The update is only ever started by pressing the button. Purging the cache folder removes the updated copy and the image's yt-dlp is used again. Rebuilding the image also works: `docker compose build --build-arg YTDLP_REFRESH=$(date +%s)`. `YTDLP_VERSION` fixes a particular release instead. Tesseract reads picture subtitles (see Syncing external subtitles). It ships with English, Norwegian, Swedish, Danish, Finnish, German, French, Spanish, Italian, Dutch, Portuguese, and Polish. To change the list, set the `TESSERACT_LANGS` build argument (for example `"eng nor"`) under `build:` in `docker-compose.yml` and rebuild (`docker-compose.yml.example` has the commented line).
+
+**Settings** (the gear at the top right) has a search box beside its tabs: type a word or two and it shows the matching settings from every tab at once, each marked with the tab it is on. Esc or a click on a tab ends the search.
 
 ## Library folders and media types
 
@@ -736,6 +738,8 @@ Deleting music from disk, like a movie or episode, asks Kodi and the other playe
 ## Music
 
 To fetch only lyrics, right-click the albums or artists and choose **Search and download lyrics**. It runs as a background job (see Jobs), skips tracks that already have lyrics and changes nothing else. When it ends, a notice says how many lyrics were saved, how many tracks LRCLIB has none for, how many albums already had lyrics and what failed; the Jobs panel lists each album.
+
+**Lyrica (optional).** Curator can take lyrics from [Lyrica](https://github.com/Wilooper/Lyrica), a lyrics service you run next to Curator, which tries lrcmux, NetEase, Megalobiz, YouTube Music, Musixmatch and Genius in turn. Add the `lyrica` service from `docker-compose.yml.example` (it is there, commented out), set `LYRICA_URL=http://lyrica:7860` in `.env` or the Lyrica address under Settings → Music → Lyrics, choose the order of its sources there and press **Test Lyrica**. With an address set, Lyrica is asked first for every track and LRCLIB only when Lyrica has no lyrics, or only plain text while synced lyrics are chosen. Curator asks Lyrica at most once every 1.5 seconds; the notice at the end of the download says how many lyrics came from it.
 
 A music scan reads tags, then looks up MusicBrainz, then fills missing biographies and reviews, then missing covers. Artwork uses Kodi names. One-disc albums keep `discart.png`. A multi-disc album also saves `discart1.png`, `discart2.png`, and so on. The Scrape music found by a webhook scan switch (Music tab and Automation) includes Lidarr import webhooks in that scan. Saving settings stores the choice, and the saved choice overrides compose.
 

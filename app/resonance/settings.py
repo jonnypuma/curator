@@ -126,6 +126,8 @@ DEFAULTS = {
     "plex_token": "",
     "emby_token": "",
     "lyrics_mode": "lrc",
+    "lyrica_url": "",
+    "lyrica_sources": "lrcmux,netease,megalobiz,youtube,musixmatch,genius",
     "musicbrainz_contact": "resonance@localhost",
     "rename_enabled": False,
     "rename_scope": "none",
@@ -796,6 +798,13 @@ def _normalize(data, strict_paths=False):
         merged["musicbrainz_contact"] = DEFAULTS["musicbrainz_contact"]
     lyrics = data.get("lyrics_mode", merged["lyrics_mode"])
     merged["lyrics_mode"] = lyrics if lyrics in {"lrc", "txt"} else "lrc"
+    from resonance.sources.lyrica import DEFAULT_SOURCES, clean_sources
+
+    lyrica_url = str(data.get("lyrica_url", merged["lyrica_url"]) or "").strip().rstrip("/")
+    if lyrica_url and not lyrica_url.startswith(("http://", "https://")):
+        lyrica_url = "http://" + lyrica_url
+    merged["lyrica_url"] = lyrica_url
+    merged["lyrica_sources"] = clean_sources(data.get("lyrica_sources", merged["lyrica_sources"])) or DEFAULT_SOURCES
     merged["rename_enabled"] = _flag(data.get("rename_enabled", False))
     scope = data.get("rename_scope", merged["rename_scope"])
     merged["rename_scope"] = scope if scope in RENAME_SCOPES else "none"

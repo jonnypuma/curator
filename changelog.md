@@ -1,5 +1,34 @@
 # Changelog
 
+## v4.8.8 — 2026-12-09 — Lyrica as the lyrics source, and a search box in Settings
+
+- **Search settings.** The Settings window has a search box beside its tabs. Typing shows the matching settings of
+  every tab at once, each card marked with the tab it is on; tabs without a match are dimmed. Every word typed
+  must appear in the card's heading, labels, notes or choices. Esc or a click on a tab ends the search.
+- **Lyrica.** Curator can now take lyrics from Lyrica (https://github.com/Wilooper/Lyrica), a lyrics service you run
+  yourself next to Curator, which tries lrcmux, NetEase, Megalobiz, YouTube Music, Musixmatch and Genius in turn.
+  With a Lyrica address set, Lyrica is asked first for every track, and LRCLIB only when Lyrica has no lyrics, or
+  only plain text while synced lyrics are chosen (synced lyrics from LRCLIB then win). Without an address, lyrics
+  come from LRCLIB alone, as before. Synced lines become an `.lrc` file, plain text a `.txt` file. Genius's part
+  labels on lines of their own ("[Verse 1]", "[Guitar Solo]") are left out, since they are not sung.
+- Settings → Music → Lyrics has the Lyrica address (or `LYRICA_URL` in `.env`), the order of its sources and a
+  **Test Lyrica** button, which asks for one song with what is typed there, saved or not, and says which source
+  answered and whether the lyrics are synced. Curator asks Lyrica at most once every 1.5 seconds, waits up to 70
+  seconds for an answer, and stops asking for 5 minutes when it cannot be reached. The notice at the end of a lyrics
+  download says how many lyrics came from Lyrica.
+- `docker-compose.yml.example` has a ready `lyrica` service, commented out, and `.env.example` the `LYRICA_URL`
+  line.
+
+## v4.8.7 — 2026-12-09 — A slow album says where its time went
+
+- **Time per album.** An album or artist that takes 2 seconds or more in the MusicBrainz lookup, the MusicBrainz
+  metadata fill or the Metadata step now gets one line in the scan log naming where the time went: the calls to each
+  site and how long they took, the part of that spent waiting for the site's request limit (MusicBrainz allows one
+  request a second, AllMusic one every 2.5 seconds, TheAudioDB one every 2 seconds), and the fpcalc fingerprints with
+  the number of files. For example: `MusicBrainz: Artist — Album: time 42.7s: Fingerprints 6 files 24.1s ·
+  MusicBrainz 12 calls 14.3s (waiting 9.8s) · AcoustID 6 calls 3.2s · other 1.1s`. "other" is the time not spent on
+  a site or a fingerprint (reading the library, comparing tracks). Nothing is asked of any site faster than before.
+
 ## v4.8.6 — 2026-12-09 — Artist biographies in paragraphs
 
 - **A biography is no longer one wall of text.** Some sources (Last.fm, TheAudioDB) send a long biography without

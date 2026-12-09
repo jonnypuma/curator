@@ -11,7 +11,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-curator}
       TZ: ${TZ:-UTC}
     # Log prefix only. Session timezone stays UTC so existing TIMESTAMP values keep the same clock.
-    command: ["postgres", "-c", "log_timezone=${TZ:-}"]
+    command: ["postgres", "-c", "log_timezone=${TZ:-UTC}"]
     volumes:
       - curator-pg:/var/lib/postgresql/data
     healthcheck:
@@ -52,6 +52,7 @@ services:
       TZ: ${TZ:-UTC}
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
+      UMASK: ${UMASK:-0002}
       BASIC_AUTH: ${BASIC_AUTH:-}
       APP_VERSION: ${APP_VERSION:-1}
       POSTGRES_HOST: postgres
@@ -82,6 +83,8 @@ services:
       BAZARR_URL: ${BAZARR_URL:-}
       BAZARR_API_KEY: ${BAZARR_API_KEY:-}
       CMM_API_KEY: ${CMM_API_KEY:-}
+      # Optional. The lyrics service below, asked before LRCLIB. A value saved in Settings overrides it.
+      LYRICA_URL: ${LYRICA_URL:-}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${CMM_PORT:-4455}/api/v1/health"]
       interval: 30s
@@ -89,5 +92,36 @@ services:
       retries: 3
       start_period: 25s
 
+  # Optional: Lyrica, a lyrics service Curator asks first, with LRCLIB as the fallback
+  # (https://github.com/Wilooper/Lyrica, MIT). Remove the # in front of the lines below and the
+  # lyrica-cache volume at the end, then set LYRICA_URL=http://lyrica:7860 in .env.
+  # lyrica:
+  #   image: ghcr.io/wilooper/lyrica:1.5
+  #   container_name: lyrica
+  #   restart: unless-stopped
+  #   environment:
+  #     TZ: ${TZ:-UTC}
+  #     LOG_LEVEL: WARNING
+  #     # Curator is the only client and asks at most once every 1.5 seconds.
+  #     RATE_LIMIT_DEFAULT: "120 per minute"
+  #     # One small worker is plenty for one Curator.
+  #     WEB_CONCURRENCY: "1"
+  #     GUNICORN_THREADS: "4"
+  #     # Found lyrics are kept 30 days.
+  #     CACHE_TTL: "2592000"
+  #     # Optional tokens for more sources: Genius (genius.com/api-clients) and Musixmatch.
+  #     GENIUS_TOKEN: ${GENIUS_TOKEN:-}
+  #     MUSIXMATCH_TOKEN: ${MUSIXMATCH_TOKEN:-}
+  #   volumes:
+  #     - lyrica-cache:/app/cache_data
+  #   # No ports: Curator reaches it as http://lyrica:7860 inside this stack. Add "7860:7860" to try it in a browser.
+  #   security_opt:
+  #     - no-new-privileges:true
+  #   deploy:
+  #     resources:
+  #       limits:
+  #         memory: 512M
+
 volumes:
   curator-pg:
+  # lyrica-cache:

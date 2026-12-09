@@ -4,7 +4,7 @@ import os
 import subprocess
 from collections import Counter
 
-from resonance import settings
+from resonance import calltime, settings
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,8 @@ def fingerprint_tracks(paths, limit=2):
         best = None
         recording_id = None
         try:
-            duration, fingerprint = _fingerprint_file(path)
+            with calltime.timed("Fingerprints"):
+                duration, fingerprint = _fingerprint_file(path)
             digest = hashlib.sha256(
                 fingerprint if isinstance(fingerprint, bytes) else str(fingerprint).encode("utf-8")
             ).hexdigest()
@@ -48,7 +49,8 @@ def fingerprint_tracks(paths, limit=2):
         data = {}
         if lookup and acoustid is not None:
             try:
-                data = acoustid.lookup(key, fingerprint, duration, meta=["recordings", "releasegroups"])
+                with calltime.timed("AcoustID"):
+                    data = acoustid.lookup(key, fingerprint, duration, meta=["recordings", "releasegroups"])
             except Exception as exc:
                 from resonance.jobs import ScanCancelled
 

@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import threading
+import time
 from urllib.parse import quote, urljoin
 
 logger = logging.getLogger(__name__)
@@ -749,18 +750,29 @@ def _fetch(gate, url):
         "Accept-Language": _LANGUAGE,
         "Referer": _HOME,
     }
+    from resonance import calltime
+
+    asked = time.monotonic()
     with gate.lock:
         gate.wait_locked()
-        session, kind = _browser()
-        if kind == "chrome":
-            try:
-                return session.get(url, impersonate="chrome", headers=headers, timeout=20)
-            except Exception as exc:
-                if "impersonate" not in str(exc).lower():
-                    raise
-                return session.get(url, impersonate="chrome124", headers=headers, timeout=20)
-        headers["User-Agent"] = _UA
-        return session.get(url, headers=headers, timeout=20)
+        waited = time.monotonic() - asked
+        try:
+            return _fetch_now(url, headers)
+        finally:
+            calltime.note("AllMusic", time.monotonic() - asked, waiting=waited)
+
+
+def _fetch_now(url, headers):
+    session, kind = _browser()
+    if kind == "chrome":
+        try:
+            return session.get(url, impersonate="chrome", headers=headers, timeout=20)
+        except Exception as exc:
+            if "impersonate" not in str(exc).lower():
+                raise
+            return session.get(url, impersonate="chrome124", headers=headers, timeout=20)
+    headers["User-Agent"] = _UA
+    return session.get(url, headers=headers, timeout=20)
 
 
 def _browser():

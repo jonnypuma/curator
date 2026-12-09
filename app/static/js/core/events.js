@@ -798,6 +798,7 @@ async function onClick(event) {
     if (name === "copy-cmm-key") return copyCmmApiKey();
     if (name === "reset-schedule-timezone") return resetScheduleTimezone();
     if (name === "save-settings") return saveSettings();
+    if (name === "test-lyrica") return testLyrica(action);
     if (name === "save-scan-schedule") return saveScanSchedule();
     if (name === "remove-scan-schedule") return removeScanSchedule(action.dataset.index);
     if (name === "save-player-clean-schedule") return savePlayerCleanSchedule();

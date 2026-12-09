@@ -4,7 +4,7 @@ from resonance import db
 from resonance.errors import AppError
 from resonance.paths import atomic_write
 from resonance.settings import load as load_settings
-from resonance.sources import lrclib
+from resonance.sources import lrclib, lyrica
 from resonance.sources.client import host_down
 
 
@@ -22,6 +22,7 @@ def fetch_album(album_id, only_missing=False, on_progress=None):
     skipped = 0
     missing = 0
     unavailable = False
+    from_lyrica = 0
     total = len(tracks)
     for index, track in enumerate(tracks, start=1):
         if on_progress:
@@ -33,16 +34,29 @@ def fetch_album(album_id, only_missing=False, on_progress=None):
         if tags.get("_instrumental") is True or str(tags.get("_instrumental")).lower() == "true":
             skipped += 1
             continue
-        result = lrclib.fetch(
-            track.get("artist_name") or (artist["name"] if artist else ""),
-            track.get("title"),
-            track.get("album_name") or album["title"],
-            track.get("duration_seconds"),
-        )
-        if not result or result.get("instrumental"):
-            if not result and host_down("https://lrclib.net/"):
+        track_artist = track.get("artist_name") or (artist["name"] if artist else "")
+        # Lyrica first when it is set up; LRCLIB when Lyrica has nothing, or only plain text while synced is wanted.
+        result = lyrica.fetch(track_artist, track.get("title")) if lyrica.enabled() else None
+        if result and not _good_enough(result, mode):
+            if on_progress:
+                on_progress(f"lyrics {index} of {total}: {track.get('title') or 'untitled'} (asking LRCLIB)")
+        if result and _good_enough(result, mode):
+            from_lyrica += 1
+        else:
+            other = lrclib.fetch(
+                track_artist,
+                track.get("title"),
+                track.get("album_name") or album["title"],
+                track.get("duration_seconds"),
+            )
+            if not other and not result and host_down("https://lrclib.net/") and not lyrica.enabled():
                 unavailable = True
                 break
+            if other and (not result or (other.get("synced") or "").strip() or other.get("instrumental")):
+                result = other
+            elif result:
+                from_lyrica += 1
+        if not result or result.get("instrumental"):
             if result and result.get("instrumental"):
                 tags = dict(tags)
                 tags["_instrumental"] = True
@@ -69,7 +83,15 @@ def fetch_album(album_id, only_missing=False, on_progress=None):
         written += 1
     if unavailable:
         missing = max(0, len(tracks) - written - skipped)
-    return {"written": written, "skipped_instrumental": skipped, "missing": missing, "unavailable": unavailable}
+    return {"written": written, "skipped_instrumental": skipped, "missing": missing, "unavailable": unavailable,
+            "from_lyrica": from_lyrica}
+
+
+def _good_enough(result, mode):
+    """Lyrics that need no second source: synced ones, or any text when plain text is chosen."""
+    if (result.get("synced") or "").strip():
+        return True
+    return mode != "lrc" and bool((result.get("plain") or "").strip())
 
 
 def download_summary(written, albums, counts):
@@ -77,7 +99,10 @@ def download_summary(written, albums, counts):
     noun = "album" if albums == 1 else "albums"
     parts = [f"Lyrics: saved {written} for {albums} {noun}"]
     if counts.get("missing"):
-        parts.append(f"{counts['missing']} track{'s' if counts['missing'] != 1 else ''} not found on LRCLIB")
+        where = "Lyrica or LRCLIB" if lyrica.enabled() else "LRCLIB"
+        parts.append(f"{counts['missing']} track{'s' if counts['missing'] != 1 else ''} not found on {where}")
+    if counts.get("from_lyrica"):
+        parts.append(f"{counts['from_lyrica']} from Lyrica")
     if counts.get("complete"):
         parts.append(f"{counts['complete']} {'album' if counts['complete'] == 1 else 'albums'} already had lyrics")
     if counts.get("failed"):
@@ -134,6 +159,7 @@ def start_download(album_ids=None, artist_ids=None):
                     result = fetch_album(album_id, only_missing=True)
                     written += int(result.get("written") or 0)
                     counts["missing"] += int(result.get("missing") or 0)
+                    counts["from_lyrica"] = counts.get("from_lyrica", 0) + int(result.get("from_lyrica") or 0)
                     if result.get("unavailable"):
                         counts["unreachable"] = True
                         counts["failed"] += 1

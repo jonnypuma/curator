@@ -196,6 +196,14 @@ async def test_api_key(body: dict | None = JsonBody):
     return await run(lambda: keys.test_service(service, payload.get("key"), bool(payload.get("cleared"))))
 
 
+@router.post("/api/settings/test-lyrica")
+async def test_lyrica(body: dict | None = JsonBody):
+    from resonance.sources import lyrica
+
+    payload = body_dict(body)
+    return await run(lambda: lyrica.test(payload.get("url"), payload.get("sources")))
+
+
 @router.get("/api/browse")
 async def browse(root: str = "", path: str = ""):
     return await run(lambda: browse_directory(root, path))

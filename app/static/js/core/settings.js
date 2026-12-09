@@ -50,6 +50,36 @@ async function openSettings() {
     }
 }
 
+async function testLyrica(button) {
+    const note = button && button.parentElement ? button.parentElement.querySelector("[data-lyrica-test]") : null;
+    beginConnectionTest(button);
+    if (note) {
+        note.textContent = "Asking Lyrica for Queen - Bohemian Rhapsody… this can take up to a minute.";
+        note.className = "muted";
+    }
+    try {
+        const data = await api("/api/settings/test-lyrica", {
+            method: "POST",
+            body: {
+                url: ((document.getElementById("lyrica-url") || {}).value || "").trim(),
+                sources: ((document.getElementById("lyrica-sources") || {}).value || "").trim(),
+            },
+        });
+        if (note) {
+            note.textContent = data.message;
+            note.className = "key-set";
+        }
+        paintConnectionTest(button, true);
+    } catch (error) {
+        const message = (error && error.message) || "Lyrica did not answer.";
+        if (note) {
+            note.textContent = message;
+            note.className = "muted";
+        }
+        paintConnectionTest(button, false);
+    }
+}
+
 function renderSettings() {
     const body = document.getElementById("settings-body");
     const scroll = body ? body.scrollTop : 0;
@@ -259,6 +289,12 @@ function renderSettings() {
         <section class="settings-section" data-tab="music"><h3>Lyrics</h3>
             <label class="choice"><input type="radio" name="lyrics" value="lrc" ${cfg.lyrics_mode === "lrc" ? "checked" : ""}> Synced karaoke (.lrc)</label>
             <label class="choice"><input type="radio" name="lyrics" value="txt" ${cfg.lyrics_mode === "txt" ? "checked" : ""}> Plain text (.txt)</label>
+            <label>Lyrica address <input id="lyrica-url" class="mono" placeholder="http://lyrica:7860" value="${escapeHtml(cfg.lyrica_url || "")}"></label>
+            <label>Lyrica sources, in order <input id="lyrica-sources" class="mono" value="${escapeHtml(cfg.lyrica_sources || "")}"></label>
+            <div class="arr-test"><button type="button" class="btn-ghost" data-action="test-lyrica">Test Lyrica</button>
+                <p class="muted" data-lyrica-test></p></div>
+            <p class="muted">With a Lyrica address, lyrics come from Lyrica, a lyrics service you run yourself next to Curator, and LRCLIB is asked only for the tracks Lyrica has no lyrics for, or only plain text while synced lyrics are chosen. Without an address, lyrics come from LRCLIB alone. Curator asks Lyrica at most once every 1.5 seconds. Test asks it for one song with the address and sources typed here, saved or not.</p>
+            <p class="muted">Lyrica's sources, asked in the order given: lrcmux, netease, megalobiz, youtube, musixmatch, genius (GENIUS_TOKEN in Lyrica's settings), apple_music (needs an Apple Music token in Lyrica). lrclib can be listed too, but Curator asks LRCLIB itself when Lyrica finds nothing.</p>
         </section>
         <section class="settings-section" data-tab="music"><h3>Artwork in the audio file</h3>
             <label class="choice"><input type="checkbox" id="embed-artwork" ${cfg.embed_artwork ? "checked" : ""}> Embed folder.jpg into audio on save</label>
@@ -1004,6 +1040,10 @@ function rememberSettingsForm() {
     const pruneSafety = document.getElementById("prune-safety");
     if (pruneSafety) state.settings.prune_safety = pruneSafety.checked;
     if (lyrics) state.settings.lyrics_mode = lyrics.value;
+    const lyricaUrl = document.getElementById("lyrica-url");
+    const lyricaSources = document.getElementById("lyrica-sources");
+    if (lyricaUrl) state.settings.lyrica_url = lyricaUrl.value.trim();
+    if (lyricaSources) state.settings.lyrica_sources = lyricaSources.value.trim();
     const preset = document.getElementById("resolution-preset").value;
     const presetRow = RESOLUTION_PRESETS.find((item) => item[0] === preset);
     const custom = document.getElementById("min-resolution");

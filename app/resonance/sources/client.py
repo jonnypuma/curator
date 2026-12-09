@@ -12,14 +12,23 @@ _down_until = {}
 
 
 def _call(url, func):
+    from resonance import calltime
+
     gate = gate_for(url)
+    asked = time.monotonic()
     with gate.lock:
         gate.wait_locked()
+        sent = time.monotonic()
         if gate.session is None:
             gate.session = requests.Session()
         contact = settings.load().get("musicbrainz_contact") or "resonance@localhost"
         gate.session.headers["User-Agent"] = f"Resonance/1.0 ({contact})"
-        return func(gate.session)
+        try:
+            return func(gate.session)
+        finally:
+            # waiting = the site's request limit, and other threads ahead in its queue
+            done = time.monotonic()
+            calltime.note(calltime.site(url), done - asked, waiting=sent - asked)
 
 
 def _retry_delay(response, status):

@@ -9,7 +9,7 @@ from datetime import datetime
 
 from psycopg.types.json import Json
 
-from resonance import completeness, db, tags
+from resonance import calltime, completeness, db, tags
 from resonance.errors import AppError
 from resonance.fields import (
     album_title_without_disc,
@@ -2922,7 +2922,9 @@ def _rematch(progress, roots, album_ids=None, mode="incremental", force=False):
             label = f"{label} ({album['release_year']})"
         labels.append(label)
         try:
-            found = match.search(album["id"])
+            with calltime.tally() as spent:
+                found = match.search(album["id"])
+            _log_time(progress, f"MusicBrainz: {label}", spent)
             candidates = found.get("candidates") or []
             if candidates:
                 top = candidates[0]
@@ -3066,7 +3068,9 @@ def _fill_stored_mb_metadata(progress, roots, mode, album_ids):
         _checkpoint()
         label = f"{album.get('artist_name') or 'Artist'} — {album.get('title') or 'Album'}"
         try:
-            count = match.fill_stored_release(str(album["id"]))
+            with calltime.tally() as spent:
+                count = match.fill_stored_release(str(album["id"]))
+            _log_time(progress, f"MusicBrainz metadata: {label}", spent)
         except Exception as exc:
             from resonance.jobs import ScanCancelled
 
@@ -3467,7 +3471,9 @@ def _fill_missing_metadata(progress, roots, album_ids=None, skipped=None):
         _checkpoint()
         label = artist.get("name") or "Artist"
         try:
-            found = profile.scrape(str(artist["id"]))
+            with calltime.tally() as spent:
+                found = profile.scrape(str(artist["id"]))
+            _log_time(progress, f"Metadata: {label}", spent)
         except ScanCancelled:
             raise
         except Exception as exc:
@@ -3497,7 +3503,10 @@ def _fill_missing_metadata(progress, roots, album_ids=None, skipped=None):
         label = f"{album.get('artist_name') or 'Artist'} — {album.get('title') or 'Album'}"
         saved = False
         try:
-            if _store_missing_album(album, review_order, desc_order, lastfm, clean_text):
+            with calltime.tally() as spent:
+                stored = _store_missing_album(album, review_order, desc_order, lastfm, clean_text)
+            _log_time(progress, f"Metadata: {label}", spent)
+            if stored:
                 saved = True
                 progress.log(f"Metadata: {label}: metadata saved")
                 _write_scanned_album_nfo(album)
@@ -3525,6 +3534,15 @@ def _fill_missing_metadata(progress, roots, album_ids=None, skipped=None):
 
 
 METADATA_WORKERS = 3
+SLOW_ITEM_SECONDS = 2.0
+
+
+def _log_time(progress, prefix, spent):
+    """One line naming where an album's or artist's time went, when it took long enough to ask
+    ("MusicBrainz: Naarly — WASTED: time 51.7s: MusicBrainz 12 calls 14.1s (waiting 9.8s) · Fingerprints 6 files ...")."""
+    total = spent.total()
+    if total >= SLOW_ITEM_SECONDS:
+        progress.log(f"{prefix}: time {spent.text(total)}")
 
 
 def _side_by_side(work, items, workers=METADATA_WORKERS):

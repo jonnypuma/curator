@@ -5751,3 +5751,15 @@ button.tag-pill.is-busy .activity-spin {
 }
 #scan-modal .scan-clock, #video-scan-modal .scan-clock { height: 1.2em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #scan-log, #video-scan-log { overflow-anchor: none; }
+
+/* Settings search (settings-tabs.js searchSettings): matching cards of every tab, each marked with its tab. */
+.settings-tabs .settings-search { margin: 4px 0 4px auto; width: 220px; max-width: 40%; align-self: center; }
+.settings-tabs button.search-none { opacity: 0.45; }
+.settings-tabs button.search-some { color: var(--text-main); }
+#settings-body .settings-card.search-hidden { display: none; }
+#settings-body.is-searching .settings-card[data-search-tab]::before {
+    content: attr(data-search-tab);
+    display: inline-block; margin: 0 0 6px; padding: 1px 8px; border-radius: 999px;
+    font-size: 0.75rem; color: var(--text-muted); border: 1px solid var(--border);
+}
+.settings-search-empty { margin: 8px 2px; }

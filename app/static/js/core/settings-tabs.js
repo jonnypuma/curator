@@ -7,9 +7,26 @@ state.settingsTab = SETTINGS_TABS.includes(sessionStorage.getItem("curator.setti
 function bindSettingsTabs() {
     const nav = document.getElementById("settings-tabs");
     if (!nav) return;
+    const search = document.getElementById("settings-search");
+    if (search) {
+        search.addEventListener("input", () => {
+            state.settingsSearch = search.value;
+            applySettingsTab();
+        });
+        search.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && search.value) {
+                event.stopPropagation();
+                search.value = "";
+                state.settingsSearch = "";
+                applySettingsTab();
+            }
+        });
+    }
     nav.addEventListener("click", (event) => {
         const tab = event.target.closest("[data-settings-tab]");
         if (!tab) return;
+        if (search) search.value = "";
+        state.settingsSearch = "";
         state.settingsTab = tab.dataset.settingsTab;
         sessionStorage.setItem("curator.settingsTab", state.settingsTab);
         applySettingsTab();
@@ -44,6 +61,78 @@ function tidySettingsSections() {
     });
 }
 
+// Words that must all appear in a card (its heading, labels, notes and choices) for it to be shown.
+function settingsSearchWords(text) {
+    return String(text || "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+function settingsCardMatches(card, words) {
+    const own = [card.textContent];
+    card.querySelectorAll("input[placeholder], [title], [aria-label]").forEach((node) => {
+        own.push(node.getAttribute("placeholder") || "", node.getAttribute("title") || "", node.getAttribute("aria-label") || "");
+    });
+    const haystack = own.join(" ").toLowerCase();
+    return words.every((word) => haystack.includes(word));
+}
+
+// A search shows the matching cards of every tab, each marked with its tab, and greys the tabs without a match.
+// Returns false when the search box is empty, so the window shows the chosen tab as usual.
+function searchSettings(text) {
+    const words = settingsSearchWords(text);
+    const body = document.getElementById("settings-body");
+    const tabs = document.querySelectorAll("#settings-tabs [data-settings-tab]");
+    const status = document.getElementById("settings-search-empty");
+    if (!words.length) {
+        document.querySelectorAll("#settings-body .settings-card.search-hidden").forEach((card) => card.classList.remove("search-hidden"));
+        document.querySelectorAll("#settings-body .settings-card[data-search-tab]").forEach((card) => card.removeAttribute("data-search-tab"));
+        tabs.forEach((tab) => tab.classList.remove("search-none", "search-some"));
+        if (status) status.remove();
+        if (body) body.classList.remove("is-searching");
+        return false;
+    }
+    const names = {};
+    tabs.forEach((tab) => { names[tab.dataset.settingsTab] = tab.textContent.trim(); });
+    const found = {};
+    let total = 0;
+    document.querySelectorAll("#settings-body .settings-section").forEach((section) => {
+        const tab = section.dataset.tab || "general";
+        let shown = 0;
+        section.querySelectorAll(":scope > .settings-card").forEach((card) => {
+            const hit = settingsCardMatches(card, words);
+            card.classList.toggle("search-hidden", !hit);
+            if (hit) {
+                card.dataset.searchTab = names[tab] || tab;
+                shown += 1;
+            }
+        });
+        section.classList.toggle("hidden", !shown);
+        found[tab] = (found[tab] || 0) + shown;
+        total += shown;
+    });
+    tabs.forEach((tab) => {
+        tab.classList.toggle("search-some", !!found[tab.dataset.settingsTab]);
+        tab.classList.toggle("search-none", !found[tab.dataset.settingsTab]);
+        tab.setAttribute("aria-selected", "false");
+    });
+    if (body) {
+        body.classList.add("is-searching");
+        let note = status;
+        if (!total) {
+            if (!note) {
+                note = document.createElement("p");
+                note.id = "settings-search-empty";
+                note.className = "muted settings-search-empty";
+                body.prepend(note);
+            }
+            note.textContent = `No setting matches "${String(text).trim()}".`;
+        } else if (note) {
+            note.remove();
+        }
+        body.scrollTop = 0;
+    }
+    return true;
+}
+
 function applySettingsTab(options) {
     if (typeof wireSharedSettings === "function") wireSharedSettings();
     tidySettingsSections();
@@ -51,6 +140,7 @@ function applySettingsTab(options) {
     document.querySelectorAll("#settings-tabs [data-settings-tab]").forEach((tab) => {
         tab.setAttribute("aria-selected", tab.dataset.settingsTab === active ? "true" : "false");
     });
+    if (searchSettings(state.settingsSearch)) return;
     document.querySelectorAll("#settings-body .settings-section").forEach((section) => {
         section.classList.toggle("hidden", (section.dataset.tab || "general") !== active);
     });

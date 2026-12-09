@@ -1,6 +1,7 @@
 import logging
 import re
 import threading
+import time
 from difflib import SequenceMatcher
 
 import musicbrainzngs
@@ -13,6 +14,7 @@ _lock = threading.Lock()
 _state = {"state": "ready", "detail": "MusicBrainz API"}
 _patched = False
 _timeout = threading.local()
+_net = threading.local()     # seconds spent in HTTP on this thread (calltime)
 
 
 def status():
@@ -45,9 +47,13 @@ def _limit_requests():
             if cancelled():
                 raise ScanCancelled()
             limit = getattr(_timeout, "seconds", None) or timeout or 8
-            if data is None:
-                return self.opener.open(req, timeout=limit)
-            return self.opener.open(req, data, timeout=limit)
+            began = time.monotonic()
+            try:
+                if data is None:
+                    return self.opener.open(req, timeout=limit)
+                return self.opener.open(req, data, timeout=limit)
+            finally:
+                _net.seconds = getattr(_net, "seconds", 0.0) + time.monotonic() - began
 
     def _safe_read(opener, req, body=None, max_retries=8, retry_delay_delta=2.0):
         from resonance.jobs import ScanCancelled, cancelled
@@ -60,7 +66,20 @@ def _limit_requests():
 
 
 def call(func):
+    from resonance import calltime
+
     _configure()
+    asked = time.monotonic()
+    net_before = getattr(_net, "seconds", 0.0)
+    try:
+        return _call_locked(func)
+    finally:
+        # everything but the HTTP itself is waiting: the one-per-second limit, retries' pauses, other threads' calls
+        spent = time.monotonic() - asked
+        calltime.note("MusicBrainz", spent, waiting=spent - (getattr(_net, "seconds", 0.0) - net_before))
+
+
+def _call_locked(func):
     with _lock:
         try:
             result = func()
