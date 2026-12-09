@@ -890,6 +890,7 @@
                 <p id="scan-status" class="scan-status" role="status">Ready to scan.</p>
                 <div class="log-toolbar">
                     <span class="section-label">Status log</span>
+                    <button type="button" class="btn-ghost" data-action="copy-scan-log" data-log="scan-log">Copy log</button>
                     <button type="button" class="btn-ghost" data-action="clear-scan-log">Clear</button>
                     <button type="button" class="btn-ghost" data-action="scan-history">Saved scans</button>
                 </div>
@@ -950,6 +951,7 @@
                 <p id="video-scan-status" class="scan-status" role="status">Ready to scan.</p>
                 <div class="log-toolbar">
                     <span class="section-label">Status log</span>
+                    <button type="button" class="btn-ghost" data-action="copy-scan-log" data-log="video-scan-log">Copy log</button>
                     <button type="button" class="btn-ghost" data-action="clear-video-scan-log">Clear</button>
                     <button type="button" class="btn-ghost" data-action="scan-history">Saved scans</button>
                 </div>
@@ -2094,7 +2096,7 @@
         <div id="toast-pop" class="toast-pop hidden" role="status"></div>
     </div>
     {% for name in [
-        'core/ui-sync', 'core/constants', 'core/state', 'core/events', 'core/api', 'music/library', 'core/scan',
+        'core/ui-sync', 'core/constants', 'core/state', 'core/events', 'core/api', 'music/library', 'core/scan', 'core/scan-log',
         'music/tree', 'music/columns', 'music/center', 'music/collab', 'music/split-albums', 'music/editor', 'music/match', 'music/artwork', 'music/artist-actions',
         'music/batch', 'core/settings', 'core/folders', 'core/settings-tabs', 'core/video-settings', 'core/pattern-builder', 'core/music-pattern-builder', 'video/subtitles-find', 'core/about', 'core/player-health', 'core/trash', 'core/orphans', 'core/disk', 'core/musicvideos', 'core/cleanup', 'core/activity-history', 'core/whats-changed', 'core/left-out', 'core/wishlist', 'core/twins', 'core/compare', 'core/journeys', 'core/tools-menu', 'core/imdb-data', 'core/outbound', 'core/panes', 'core/vgrid', 'core/restore', 'core/insights', 'core/automation', 'core/trakt', 'core/setup', 'core/actions', 'core/keyboard', 'core/jobs', 'music/tools', 'music/lyrics-editor',
         'core/layout', 'music/cells', 'core/menus', 'music/badges', 'core/palette', 'core/util',

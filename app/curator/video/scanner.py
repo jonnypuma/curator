@@ -2444,13 +2444,15 @@ def _scan_movie_targets(job, root, targets):
             job.log("Stopped before every movie was saved, so nothing was removed")
         return
     job.progress(message="Checking for movies that are gone", phase="cleanup", force=True)
-    for target, keep in walked:
-        removed = store.prune_movies_under(root, target, keep)
-        if removed:
-            job.count("removed", len(removed))
-            note_removed("movies", removed)
-            job.log(f"Removed {len(removed)} movies that are no longer in {target}")
-    store.drop_orphans()
+    with job.timed("Movies that are gone"):
+        for target, keep in walked:
+            removed = store.prune_movies_under(root, target, keep)
+            if removed:
+                job.count("removed", len(removed))
+                note_removed("movies", removed)
+                job.log(f"Removed {len(removed)} movies that are no longer in {target}")
+    with job.timed("Files no longer in the library"):
+        store.drop_orphans()
 
 
 # TV shows

@@ -702,6 +702,7 @@ async function onClick(event) {
     if (name === "export-job") return exportJob(action.dataset.job);
     if (name === "toggle-alerts") return toggleAlerts();
     if (name === "clear-alerts") return clearAlerts();
+    if (name === "copy-scan-log") return copyScanLog(action.dataset.log);
     if (name === "clear-scan-log") return clearScanLog();
     if (name === "clear-video-scan-log") return typeof clearVideoScanLog === "function" ? clearVideoScanLog() : null;
     if (name === "scan-history") {

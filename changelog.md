@@ -1,5 +1,20 @@
 # Changelog
 
+## v4.8.5 — 2026-12-09 — A movie import no longer waits half a minute, and the scan log can be copied
+
+- **The 30 seconds of every movie import.** After the files of a scan are read, files no longer used by any movie,
+  episode or music video are dropped from the library. That query compared every file with the stacked parts of
+  every movie, one by one: on 6,000 movies and 70,000 files it took about two seconds on a desktop, and on a NAS
+  about half a minute. It ran after every movie and TV scan, an import of one movie included, and it was not in Time
+  per step. It now compares against all parts at once: 0.05 s on the same data. The clean-up steps of a movie
+  scan are now in Time per step too.
+- **Copy log** in both Scan engine windows copies the whole live log.
+- **The end of the live log can be reached.** The buttons at the foot of the window stay in view, and the last
+  lines of the log could sit under them, out of reach, because the log did not pass the scroll on to the window.
+  Scrolling the log to its end now moves the window just enough to show the last line. The status line and the
+  clock above the log keep one height while a scan runs, so the log no longer moves up and down by a line as the
+  status text changes.
+
 ## v4.8.4 — 2026-12-09 — Leftovers of a combine are kept, and a slow movie import says where its time goes
 
 - **Combine split albums keeps what it cannot merge.** A file of a part whose name is already in the folder that stays

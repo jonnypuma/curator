@@ -5743,3 +5743,11 @@ button.tag-pill.is-busy .activity-spin {
 /* Combine split albums: the folders together against the release's track count. */
 .split-complete { color: var(--success, #3fb950); }
 .split-short { color: var(--gold); }
+
+/* Scan engine: the lines above the log keep one height while a scan runs, so the log does not move up and down
+   by a line each time the status text wraps differently. */
+#scan-modal .scan-status, #video-scan-modal .scan-status {
+    min-height: 2.6em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+#scan-modal .scan-clock, #video-scan-modal .scan-clock { height: 1.2em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#scan-log, #video-scan-log { overflow-anchor: none; }

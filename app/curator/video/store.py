@@ -791,7 +791,11 @@ def drop_orphans():
         files = conn.execute(
             """
             DELETE FROM video_files f
-            WHERE NOT EXISTS (SELECT 1 FROM movies m WHERE m.file_id = f.id OR f.path = ANY(m.parts))
+            WHERE NOT EXISTS (SELECT 1 FROM movies m WHERE m.file_id = f.id)
+              -- The parts of every movie as one list, compared once. "m.file_id = f.id OR f.path = ANY(m.parts)"
+              -- read every movie for every file: on 6,000 movies and 70,000 files that took about two seconds on a
+              -- desktop, and much longer on a NAS, after every movie scan, an import of one movie included.
+              AND NOT EXISTS (SELECT 1 FROM (SELECT unnest(parts) AS path FROM movies) p WHERE p.path = f.path)
               AND NOT EXISTS (SELECT 1 FROM tv_episodes e WHERE e.file_id = f.id)
               AND NOT EXISTS (SELECT 1 FROM episode_copies c WHERE c.file_id = f.id)
               AND NOT EXISTS (SELECT 1 FROM music_videos v WHERE v.file_id = f.id)
