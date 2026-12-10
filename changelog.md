@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.9.1 — 2026-12-10 — A new video file makes a movie or episode New, OpenMatte, and no .nfo error for wanted movies
+
+- **OpenMatte is Open Matte.** An edition written OpenMatte (in an .nfo, a field or a list) was stored as an unknown edition, Openmatte. Every spelling of it is now the Open Matte edition, so it gets that name in the list and in the Kodi version title, and a stored Openmatte shows as Open Matte.
+- **A new video file makes an item New again.** A Radarr or Sonarr upgrade replaced a movie's or episode's file, and the scan read, probed and scraped it, but the item kept its Processed status, so nothing showed it was there to look at. A movie or episode whose file is replaced (another name, or the same name with another size) is now marked New, and an episode's season with it. Ignored items stay ignored. Curator's own remux and track edits do not count as a new file.
+- **Scan .nfo step.** Every movie scan ended with "Could not write .nfo: Refusing to write outside the movie, TV, music video and movie set folders: wanted://movie/...": the step that writes missing .nfo files also picked movies (and shows) on the wanted list, which have no folder yet. They are left out now.
+
 ## v4.9.0 — 2026-12-10 — Incremental video scans read far fewer folders, a changed .nfo no longer replaces the library, YouTube sign-in for yt-dlp
 
 - **YouTube sign-in for yt-dlp.** When YouTube answers "Sign in to confirm you're not a bot", trailer, theme song and music video downloads failed. Settings → General → YouTube sign-in for yt-dlp now takes a cookies.txt exported from a browser signed in to YouTube (Upload cookies.txt, Test, Remove). It is kept as config/youtube-cookies.txt, readable by Curator only and never shown again, and every yt-dlp run uses its own copy of it. The failure line in the log now says to upload the file, or to upload a new one when YouTube stopped taking the saved one.

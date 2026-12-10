@@ -2069,6 +2069,21 @@ def files_replaced(old_paths, new_paths):
     return any(not os.path.exists(path) for path in old_paths)
 
 
+def _size_changed(paths, known_files):
+    """True when a stored video file at the same path now has another size: a new file under the old name.
+
+    Only the size counts. A touched file keeps its size, and Curator's own edits (remux, track flags) store the new
+    size themselves, so neither looks new here."""
+    for path in paths or []:
+        previous = (known_files or {}).get(path)
+        if not previous or previous.get("size") is None:
+            continue
+        size, _mtime = _stat(path)
+        if size is not None and int(size) != int(previous["size"]):
+            return True
+    return False
+
+
 def _video_stems(paths):
     stems = []
     for path in paths or []:
@@ -2169,6 +2184,8 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
     folder_stamp = _folder_stamp([folder]) if unit.get("own") else None
     old_paths = list((previous or {}).get("parts") or []) or ([previous["path"]] if previous and previous.get("path") else [])
     replaced = files_replaced(old_paths, unit["files"])
+    # Another video file than the one stored (Radarr's upgrade): the movie is New again.
+    new_file = previous is not None and (replaced or _size_changed(unit["files"], known_files))
     if replaced and art_stem:
         with job.timed("Artwork files of a replaced file"):
             moved = artwork.retarget_sidecars(
@@ -2290,6 +2307,9 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
             store.apply_release_names(file_id, release_facts)
             job.note_replaced_movie(previous["id"])
         name = os.path.basename(main or folder)
+        if new_file:
+            store.mark_new_file("movies", previous["id"])
+            job.log(f"New file, marked New: {name}")
         if filled:
             job.log(f"Filled {', '.join(filled)} from the .nfo: {name}")
         if file_changed or replaced or filled:
@@ -2306,6 +2326,9 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
         movie_id, inserted = store.save_movie(values)
     hold(movie_id)
     store.set_folder_mtime("movies", movie_id, folder_stamp)
+    if new_file and not inserted:
+        store.mark_new_file("movies", movie_id)
+        job.log(f"New file, marked New: {os.path.basename(main or folder)}")
     if replaced and file_id and release_facts:
         store.apply_release_names(file_id, release_facts)
         job.note_replaced_movie(movie_id)
@@ -2988,6 +3011,7 @@ def _process_episode_held(job, unit, hold):
     if file_id and nfo_source and not replaced_keys:
         store.fill_empty_source(file_id, nfo_source)
     release_facts = probe.combined_release(unit["name"], "") if replaced_keys else None
+    resized = _size_changed([unit["path"]], unit["known_files"])
     stem = os.path.splitext(unit["name"])[0]
     blocks = unit["blocks"]
     multi = len(keys) > 1
@@ -3040,6 +3064,8 @@ def _process_episode_held(job, unit, hold):
             filled = _filled_fields(write)
             if key in replaced_keys:
                 job.note_replaced_episode(unit["show_id"], stored["id"])
+            if not arrived and (key in replaced_keys or resized):
+                store.mark_new_file("tv_episodes", stored["id"], unit["season_ids"].get(key[0]))
             if arrived or file_changed or key in replaced_keys or filled:
                 job.note_changed(unit["show_id"])
                 job.note_changed_episode(stored["id"])
@@ -3057,6 +3083,8 @@ def _process_episode_held(job, unit, hold):
             kept_metadata(previous, values)
         episode_id, inserted = store.save_episode(values)
         hold(episode_id, unit["show_id"], unit["season_ids"].get(key[0]))
+        if not inserted and previous is not None and not previous.get("missing") and (key in replaced_keys or resized):
+            store.mark_new_file("tv_episodes", episode_id, unit["season_ids"].get(key[0]))
         if key in replaced_keys:
             job.note_replaced_episode(unit["show_id"], episode_id)
         job.note_changed(unit["show_id"])

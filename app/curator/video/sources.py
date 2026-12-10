@@ -138,6 +138,7 @@ _EDITION_ALIASES = {
     "criterion": "Criterion",
     "criterion collection": "Criterion Collection",
     "open matte": "Open Matte",
+    "openmatte": "Open Matte",
     "assembly cut": "Assembly Cut",
     "bootleg cut": "Bootleg Cut",
     "international cut": "International Cut",

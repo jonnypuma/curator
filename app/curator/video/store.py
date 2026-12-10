@@ -1731,6 +1731,18 @@ def mark(table, ids, status):
         db.execute("UPDATE tv_episodes SET status = 'PROCESSED', updated_at = NOW() WHERE season_id = ANY(%s::uuid[]) AND status = 'NEW'", (ids,))
 
 
+def mark_new_file(table, row_id, season_id=None):
+    """A movie or episode got another video file: it is New again, to be looked at. Ignored stays ignored.
+
+    An episode's season becomes New with it, so the season and the show show the new episode."""
+    if table not in {"movies", "tv_episodes"} or not row_id:
+        return
+    db.execute(f"UPDATE {table} SET status = 'NEW', updated_at = NOW() WHERE id = %s AND status = 'PROCESSED'", (row_id,))
+    if table == "tv_episodes" and season_id:
+        db.execute("UPDATE tv_seasons SET status = 'NEW', updated_at = NOW() WHERE id = %s AND status = 'PROCESSED'",
+                   (season_id,))
+
+
 def mark_sets(set_ids, status):
     """Mark the sets themselves. Movies keep their own status."""
     db.execute(
@@ -1846,13 +1858,14 @@ def table_for(kind):
 def ids_for_nfo(media, roots, folders=None, rewrite=False):
     """Movie or show ids whose .nfo should be written at the end of a scan.
 
-    Missing files are always included. rewrite adds every item in the scanned folders.
+    Missing files are always included. rewrite adds every item in the scanned folders. A wanted item (on the wanted
+    list, with no folder yet) has nowhere to put an .nfo and is left out.
     """
     roots = [root for root in roots if root]
     if not roots:
         return []
     if media == "movies":
-        where = ["root = ANY(%s)"]
+        where = ["root = ANY(%s)", "NOT wanted"]
         params = [list(roots)]
         if not rewrite:
             where.append("nfo_path IS NULL")
@@ -1862,7 +1875,7 @@ def ids_for_nfo(media, roots, folders=None, rewrite=False):
             params.extend(extra)
         rows = db.fetchall(f"SELECT id FROM movies WHERE {' AND '.join(where)}", tuple(params))
         return [str(row["id"]) for row in rows]
-    where = ["s.root = ANY(%s)"]
+    where = ["s.root = ANY(%s)", "NOT s.wanted"]
     params = [list(roots)]
     if folders:
         under, extra = _under(folders)
