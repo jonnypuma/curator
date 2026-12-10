@@ -42,6 +42,9 @@ def start(album_ids, options):
     except Exception:
         _lock.release()
         raise
+    from resonance import job_resume
+
+    job_resume.remember(row["id"], "batch", ids, table="batch_jobs", options=dict(options or {}))
 
     def run():
         from resonance import undo
@@ -357,6 +360,9 @@ def start_lookup(album_ids, mode):
     finally:
         if not handed:
             _lock.release()
+    from resonance import job_resume
+
+    job_resume.remember_lookup(ids, mode)
 
     def run():
         lines = []
@@ -402,6 +408,7 @@ def start_lookup(album_ids, mode):
             lines.append(str(exc))
             _set_lookup(status="failed", message=str(exc), log="\n".join(lines[-200:]))
         finally:
+            job_resume.forget_lookup()
             _lock.release()
 
     threading.Thread(target=run, name="library-lookup", daemon=True).start()

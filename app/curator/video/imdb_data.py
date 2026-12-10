@@ -715,6 +715,7 @@ def run(days=DEFAULT_DAYS):
     from curator.video import work_track
 
     job = work_track.Tracked("imdb_data", "Updating IMDb data", STEPS)
+    job.resumable(days=days)
     try:
         result = refresh(days, lambda message, done: job.update(done, message))
     except AppError as exc:

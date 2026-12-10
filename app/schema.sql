@@ -1130,3 +1130,7 @@ WHERE genres IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(genres) AS g WHERE lef
 -- v4.8.3: the tracks that credit several album artists, read by every collaboration pass.
 CREATE INDEX IF NOT EXISTS tracks_several_albumartists_idx ON tracks (album_id)
     WHERE position(';' in COALESCE(tags->>'musicbrainz_albumartistid', '')) > 0;
+
+-- v4.9.2: how to continue a job after a restart (resonance/job_resume.py).
+ALTER TABLE work_jobs ADD COLUMN IF NOT EXISTS resume JSONB;
+ALTER TABLE batch_jobs ADD COLUMN IF NOT EXISTS resume JSONB;

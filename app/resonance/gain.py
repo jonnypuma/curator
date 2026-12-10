@@ -24,6 +24,10 @@ def album_lines(album_id, record=True):
         RETURNING id
         """
     ) if record else None
+    if job:
+        from resonance import job_resume
+
+        job_resume.remember(job["id"], "replaygain", album_id=str(album_id))
     try:
         completed = subprocess.run(
             ["rsgain", "easy", album["path"]],

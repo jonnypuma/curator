@@ -142,6 +142,9 @@ def start_download(album_ids=None, artist_ids=None):
     if running:
         return running, False
     row = jobs.begin_work("missing-lyrics", f"Searching and downloading lyrics for {len(ids)} albums", len(ids))
+    from resonance import job_resume
+
+    job_resume.remember(row["id"], "missing-lyrics", ids)
 
     def run():
         labels = artwork._labels_for(ids, "albums")

@@ -242,6 +242,7 @@ def _worker(sub, video, mode, penalty, job):
 
     name = os.path.basename(sub)
     track = work_track.Tracked("sub-auto", f"Automatic sync of {name}", 0)
+    track.resumable(sub=sub, video=video, mode=mode, penalty=penalty)
     try:
         job["result"] = run(video, sub, mode, penalty, on_process=lambda p: job.__setitem__("proc", p))
         if job["cancel"]:

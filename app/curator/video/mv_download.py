@@ -221,7 +221,8 @@ def start(video_id, artist, title, year=None, root=None):
         if _state["status"] == "running":
             raise AppError("A music video is already downloading", 409)
         _state.update({"status": "running", "message": "Downloading", "title": os.path.basename(target), "path": ""})
-    threading.Thread(target=_run, args=(binary, video_id, target, chosen), name="mv-download", daemon=True).start()
+    again = {"video_id": video_id, "artist": artist, "title": title, "year": year, "root": chosen}
+    threading.Thread(target=_run, args=(binary, video_id, target, chosen, again), name="mv-download", daemon=True).start()
     return status()
 
 
@@ -230,11 +231,13 @@ def _finish(state, message, path=""):
         _state.update({"status": state, "message": message, "path": path})
 
 
-def _run(binary, video_id, target, root):
+def _run(binary, video_id, target, root, again=None):
     from curator.video import config, musicvideos, naming, trailers, work_track, writes
 
     label = os.path.basename(target)
     track = work_track.Tracked("mv-download", f"Downloading {label} from YouTube", 1)
+    if again:
+        track.resumable(**again)
     work = None
     try:
         folder = os.path.dirname(target)

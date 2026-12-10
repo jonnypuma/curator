@@ -74,6 +74,9 @@ def start(action, ids, proposals=None):
         row = jobs.begin_work(KIND, f"{title}: {len(items)} {noun}{'s' if len(items) != 1 else ''}", len(items))
         _running["id"] = row["id"]
         _cancel.clear()
+    from resonance import job_resume
+
+    job_resume.remember(row["id"], KIND, items, action=action, proposals={key: proposals[key] for key in items if key in proposals})
     threading.Thread(target=_run, args=(row["id"], action, items, proposals), name=KIND, daemon=True).start()
     row = dict(row)
     row["ids"] = items

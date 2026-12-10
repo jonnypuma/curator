@@ -908,6 +908,9 @@ def start_missing(album_ids):
     if running:
         return running, False
     row = jobs.begin_work("missing-art", f"Downloading missing album artwork for {len(ids)} albums", len(ids))
+    from resonance import job_resume
+
+    job_resume.remember(row["id"], "missing-art", ids)
 
     def run():
         labels = _labels_for(ids, "albums")
@@ -1046,6 +1049,9 @@ def start_missing_artist(artist_id):
         return running, False
     name = artist.get("name") or "artist"
     row = jobs.begin_work("missing-artist-art", f"Downloading missing artist artwork for {name}", 1)
+    from resonance import job_resume
+
+    job_resume.remember(row["id"], "missing-artist-art", [artist_id])
     logger.info("artist artwork: looking up thumb, clearlogo, banner, landscape, and fanart for %s", name)
 
     def run():
@@ -1091,6 +1097,9 @@ def start_missing_artists(artist_ids):
     if running:
         return running, False
     row = jobs.begin_work("missing-artist-art", f"Downloading missing artist artwork for {len(ids)} artists", len(ids))
+    from resonance import job_resume
+
+    job_resume.remember(row["id"], "missing-artist-art", ids)
 
     def run():
         labels = _labels_for(ids, "artists")

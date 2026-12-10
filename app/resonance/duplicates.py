@@ -391,6 +391,9 @@ def start_scan():
     except Exception:
         _lock.release()
         raise
+    from resonance import job_resume
+
+    job_resume.remember(row["id"], "fingerprint")
 
     def run():
         try:

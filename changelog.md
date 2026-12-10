@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.9.2 — 2026-12-10 — Jobs continue after a restart
+
+- **Jobs continue after a restart.** A restart (a rebuild or an update) stopped every job that runs on its own, such as a lyrics download for the whole library, and the Jobs panel only said *Interrupted by restart*. Those jobs now start again by themselves with the items they had not done, as scans already did: missing lyrics, missing album and artist artwork, bulk album actions, the match batch, Look up, the audio audit, fingerprinting, ReplayGain, the IMDb data refresh, music video downloads, subtitle OCR and automatic subtitle sync. Splitting episodes goes on with the next file and leaves the one it was splitting alone. A Lidarr search that the queue runs again after a restart now shows as running instead of interrupted.
+
 ## v4.9.1 — 2026-12-10 — A new video file makes a movie or episode New, OpenMatte, and no .nfo error for wanted movies
 
 - **OpenMatte is Open Matte.** An edition written OpenMatte (in an .nfo, a field or a list) was stored as an unknown edition, Openmatte. Every spelling of it is now the Open Matte edition, so it gets that name in the list and in the Kodi version title, and a stored Openmatte shows as Open Matte.

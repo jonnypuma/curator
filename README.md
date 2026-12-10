@@ -786,6 +786,17 @@ lose it. The lists keep your place: a redraw puts the row at the top of your vie
 which helps when a call is ignored or not recognised. Calls without a movie, series or artist block (Lidarr's
 DownloadFailure and ImportFailure, Health and ApplicationUpdate) are named after the app that sent them.
 
+### Jobs after a restart
+
+A restart (a rebuild, an update, a crash) does not lose running work. Scans, scrapes, file jobs and moves wait in the
+database and start again. Jobs that work through a list continue with the items they had not finished, as a new job in
+the Jobs panel; the old one says *Interrupted by restart, continued in a new job*. That covers missing lyrics, missing
+album and artist artwork, bulk album actions, the match batch, Look up (which looks every album up again, since its
+results were not saved yet), the audio audit, fingerprinting, ReplayGain, the IMDb data refresh, music video downloads,
+subtitle OCR (it goes on from the recognised lines) and automatic subtitle sync. Splitting episodes goes on with the
+next file and leaves the one it was splitting alone, because the restart may have stopped it halfway: check that
+folder. A Kodi library scan is not sent again (Kodi finishes it by itself), and a cancelled job stays cancelled.
+
 ### Split episodes
 
 Multi-episode MKV files can be split into individual episode files from the TV episode info pane. Open a show, right-click an episode that spans multiple episodes, and choose **Split episodes…**. The modal shows the detected cut points.

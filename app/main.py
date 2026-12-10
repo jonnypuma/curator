@@ -117,6 +117,12 @@ async def _startup(loop):
             await run_in_threadpool(scan_queue.restore)
         except Exception:
             logger.exception("the scan queue could not resume")
+        try:
+            from resonance import job_resume
+
+            await run_in_threadpool(job_resume.restore)
+        except Exception:
+            logger.exception("the interrupted jobs could not continue")
         trakt_sync.start_timer()
         try:
             from resonance import trash

@@ -868,6 +868,7 @@ def _worker(src, data, lang, job, force):
 
     name = os.path.basename(src)
     track = work_track.Tracked("sub-ocr", f"Recognising {name}", len(data["items"]))
+    track.resumable(path=src, lang=lang)
     try:
         cache = _cache_load(src)
         texts = dict(cache.get("texts") or {}) if (cache.get("lang") == lang and not force) else {}

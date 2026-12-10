@@ -27,6 +27,14 @@ class Tracked:
         except Exception:
             logger.debug("job tracking unavailable", exc_info=True)
 
+    def resumable(self, items=None, **args):
+        """After a restart, start this job again with what it had not finished (resonance.job_resume)."""
+        if self.id is None:
+            return
+        from resonance import job_resume
+
+        job_resume.remember(self.id, self.kind, items, **args)
+
     def update(self, processed, message, force=False):
         if self.id is None:
             return

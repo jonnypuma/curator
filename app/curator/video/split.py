@@ -656,6 +656,7 @@ def _apply_many(jobs):
     results = []
     total = len(jobs)
     track = work_track.Tracked("episode-split", f"Splitting {total} file{'s' if total != 1 else ''}", total)
+    track.resumable([[episode_id, list(times or [])] for episode_id, times in jobs])
     for index, (episode_id, times) in enumerate(jobs, 1):
         _set(message=f"Splitting {index} of {total}", episode_id=episode_id, index=index, total=total, error="")
         track.update(index - 1, f"Splitting {index} of {total}", force=True)

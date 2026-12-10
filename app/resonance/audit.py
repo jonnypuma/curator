@@ -68,6 +68,15 @@ def inspect(track):
     return flag
 
 
+def check_tracks(track_ids, message):
+    """Audit these tracks again (an audit a restart interrupted), in the same order."""
+    ids = [str(item) for item in track_ids or []]
+    if not ids:
+        return {"processed": 0, "total": 0, "corrupt": 0}
+    rows = {str(row["id"]): row for row in db.fetchall("SELECT * FROM tracks WHERE id = ANY(%s::uuid[])", (ids,))}
+    return _check([rows[item] for item in ids if item in rows], message)
+
+
 def _check(tracks, message):
     job = db.fetchone(
         """
@@ -77,6 +86,9 @@ def _check(tracks, message):
         """,
         (message, len(tracks)),
     )
+    from resonance import job_resume
+
+    job_resume.remember(job["id"], "audit", [str(track["id"]) for track in tracks], message=message)
     processed = 0
     broken = []
     try:

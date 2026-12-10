@@ -582,7 +582,7 @@ def claim_work(job_id):
         """
         UPDATE work_jobs
         SET status = 'running', started_at = NOW()
-        WHERE id = %s AND status = 'queued'
+        WHERE id = %s AND status IN ('queued', 'interrupted')
         """,
         (job_id,),
     )
