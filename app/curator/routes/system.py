@@ -7,9 +7,10 @@ from pathlib import Path
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from curator import env
-from curator.video import imdb_data, store, ytdlp_update
+from curator.video import imdb_data, store, ytdlp_cookies, ytdlp_update
 from resonance import db, library
 from resonance.errors import AppError
 
@@ -117,6 +118,31 @@ async def about():
 async def ytdlp_status(check: bool = False):
     """The yt-dlp in use. With check=1 it also asks GitHub for the newest release (remembered for six hours)."""
     return await run_in_threadpool(ytdlp_update.status, check)
+
+
+class CookiesBody(BaseModel):
+    text: str = ""
+
+
+@router.get("/ytdlp/cookies")
+def ytdlp_cookies_status():
+    """Whether a YouTube cookies file is saved. The cookies are never sent back."""
+    return ytdlp_cookies.status()
+
+
+@router.post("/ytdlp/cookies")
+def ytdlp_cookies_save(body: CookiesBody):
+    return ytdlp_cookies.save(body.text)
+
+
+@router.delete("/ytdlp/cookies")
+def ytdlp_cookies_remove():
+    return ytdlp_cookies.remove()
+
+
+@router.post("/ytdlp/cookies/test")
+async def ytdlp_cookies_test():
+    return await run_in_threadpool(ytdlp_cookies.test)
 
 
 @router.post("/ytdlp/update")

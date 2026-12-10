@@ -799,6 +799,9 @@ async function onClick(event) {
     if (name === "reset-schedule-timezone") return resetScheduleTimezone();
     if (name === "save-settings") return saveSettings();
     if (name === "test-lyrica") return testLyrica(action);
+    if (name === "ytdlp-cookies-upload") return uploadYtdlpCookies();
+    if (name === "ytdlp-cookies-test") return testYtdlpCookies(action);
+    if (name === "ytdlp-cookies-remove") return removeYtdlpCookies();
     if (name === "save-scan-schedule") return saveScanSchedule();
     if (name === "remove-scan-schedule") return removeScanSchedule(action.dataset.index);
     if (name === "save-player-clean-schedule") return savePlayerCleanSchedule();

@@ -306,6 +306,8 @@ def normalize(data):
         "scan_refresh_dry_movies": _flag(data.get("scan_refresh_dry_movies"), False),
         "scan_refresh_dry_tv": _flag(data.get("scan_refresh_dry_tv"), False),
         "scan_rewrite_nfo": _flag(data.get("scan_rewrite_nfo"), False),
+        # Off: a scan that reads a stored movie, show or episode again only fills empty fields from its .nfo.
+        "scan_nfo_overwrite": _flag(data.get("scan_nfo_overwrite"), False),
         "scan_iso": _flag(data.get("scan_iso"), True),
         "collapse_versions": _flag(data.get("collapse_versions"), False),
         "omdb_patron": _flag(data.get("omdb_patron"), False),

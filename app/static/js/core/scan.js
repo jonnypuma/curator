@@ -984,10 +984,17 @@ function scanKindLabel(scan) {
     return "Incremental deep";
 }
 
+// "5/10" for the status line, or "" when the scan's own message already says it ("Movies 5/10").
+function scanCountsUnlessSaid(scan) {
+    if (!scan || !scan.total) return "";
+    const counts = `${scan.processed || 0}/${scan.total}`;
+    return String(scan.message || "").includes(counts) ? "" : counts;
+}
+
 function scanStatusCopy(scan) {
     const message = String(scan.message || "").trim();
     if (scan.status === "running") {
-        const counts = scan.total ? `${scan.processed || 0}/${scan.total}` : "";
+        const counts = scanCountsUnlessSaid(scan);
         const text = [`${scanKindLabel(scan)} scan`, "Running", message, counts].filter(Boolean).join(" · ");
         return { tone: "is-running", text };
     }

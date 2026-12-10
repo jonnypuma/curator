@@ -11,7 +11,7 @@ import threading
 
 from resonance.errors import AppError
 
-from curator.video import delete, naming, renamer, store, writes, ytdlp_update
+from curator.video import delete, naming, renamer, store, writes, ytdlp_cookies, ytdlp_update
 
 _YOUTUBE = (
     re.compile(r"[?&](?:video_?id|v)=([A-Za-z0-9_-]{11})"),
@@ -57,6 +57,9 @@ def ytdlp_failure(title, result, binary):
     age = version_age_days(version)
     if age is not None and age > STALE_AFTER_DAYS:
         text = text.rstrip(".") + f". This yt-dlp is {age // 30} months old and YouTube has probably changed since; press Update yt-dlp in the About window, or rebuild the image"
+    advice = ytdlp_cookies.hint(reason)
+    if advice:
+        text = text.rstrip(". ") + f". {advice}"
     return text
 
 
@@ -110,7 +113,7 @@ def _file_height(path):
 
 def _available_height(binary, video_id):
     try:
-        result = subprocess.run(
+        result = ytdlp_cookies.run(
             [binary, "--no-download", "--no-playlist", "--no-warnings", "--quiet",
              "-f", "bv*", "--print", "%(height)s", f"https://www.youtube.com/watch?v={video_id}"],
             capture_output=True, text=True, timeout=60,
@@ -220,7 +223,7 @@ def download_theme(kind, item_id, cfg, log, quiet_skip=False):
             query,
         ]
         try:
-            result = subprocess.run(command, capture_output=True, text=True, timeout=180)
+            result = ytdlp_cookies.run(command, capture_output=True, text=True, timeout=180)
         except subprocess.TimeoutExpired:
             raise AppError(f"{title}: theme download timed out") from None
         if result.returncode != 0:
@@ -389,7 +392,7 @@ def _download(kind, item_id, cfg, log, quiet_skip=False):
                    "--merge-output-format", "mp4", "-o", os.path.join(work, "trailer.%(ext)s"),
                    f"https://www.youtube.com/watch?v={video}"]
         try:
-            result = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT)
+            result = ytdlp_cookies.run(command, capture_output=True, text=True, timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             raise AppError(f"{title}: the trailer download took longer than {TIMEOUT // 60} minutes") from None
         if result.returncode != 0:

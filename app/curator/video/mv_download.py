@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import threading
 
+from curator.video import ytdlp_cookies
 from resonance.errors import AppError
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,7 @@ def search(query, limit=10):
     limit = max(1, min(20, int(limit or 10)))
     command = [_binary(), "--flat-playlist", "--dump-single-json", "--no-warnings", "--quiet", f"ytsearch{limit}:{words}"]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=SEARCH_TIMEOUT)
+        result = ytdlp_cookies.run(command, capture_output=True, text=True, timeout=SEARCH_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise AppError("YouTube did not answer the search in time", 504) from None
     if result.returncode != 0:
@@ -245,7 +246,7 @@ def _run(binary, video_id, target, root):
                    "--merge-output-format", "mp4", "-o", os.path.join(work, "video.%(ext)s"),
                    f"https://www.youtube.com/watch?v={video_id}"]
         try:
-            result = subprocess.run(command, capture_output=True, text=True, timeout=DOWNLOAD_TIMEOUT)
+            result = ytdlp_cookies.run(command, capture_output=True, text=True, timeout=DOWNLOAD_TIMEOUT)
         except subprocess.TimeoutExpired:
             raise AppError(f"{label}: the download took longer than {DOWNLOAD_TIMEOUT // 60} minutes") from None
         if result.returncode != 0:

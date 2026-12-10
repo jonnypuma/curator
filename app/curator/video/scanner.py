@@ -972,6 +972,8 @@ def _summary(media, result):
     parts = [f"{result.get('added', 0)} {noun} added", f"{result.get('updated', 0)} updated",
              f"{result.get('unchanged', 0)} unchanged", f"{result.get('removed', 0)} removed",
              f"{result.get('probed', 0)} files probed"]
+    if result.get("nfo_kept"):
+        parts.append(f"{result['nfo_kept']} changed .nfo files not read over the library")
     if result.get("probe_failed"):
         parts.append(f"{result['probe_failed']} probes failed")
     if result.get("unmatched_count"):
@@ -1185,18 +1187,67 @@ def _folder_newer(folder, folder_mtime_stored):
             return True
     except Exception:
         return True
-    try:
-        max_mtime = os.stat(folder).st_mtime
-        with os.scandir(folder) as it:
-            for entry in it:
-                try:
-                    if entry.is_dir(follow_symlinks=False):
-                        max_mtime = max(max_mtime, entry.stat(follow_symlinks=False).st_mtime)
-                except OSError:
-                    pass
-    except OSError:
+    max_mtime = _folder_stamp([folder])
+    if max_mtime is None:
         return True
     return max_mtime > stamp + 1
+
+
+def _folder_stamp(folders):
+    """The newest modification time of these folders and their immediate sub-folders, or None when one cannot be read.
+
+    Stored as folder_mtime after a read, so the next incremental scan compares the folder with the state it last read
+    and not with updated_at, which a folder whose files did not change never moves."""
+    newest = None
+    for folder in dict.fromkeys(folder for folder in folders if folder):
+        try:
+            stamp = os.stat(folder).st_mtime
+            with os.scandir(folder) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stamp = max(stamp, entry.stat(follow_symlinks=False).st_mtime)
+                    except OSError:
+                        pass
+        except OSError:
+            return None
+        newest = stamp if newest is None else max(newest, stamp)
+    return newest
+
+
+def _nfo_fills_only():
+    """A changed .nfo only fills fields the library has empty, unless Read a changed .nfo in full is on."""
+    from curator.video import config
+
+    return config.current().get("scan_nfo_overwrite") is not True
+
+
+def _fill_only(table, stored, values):
+    """The columns to write when a stored row is read again: what follows the disk, and fields the row has empty."""
+    values = dict(values)
+    old_ids = stored.get("ids") or {}
+    if "ids" in values:
+        values["ids"] = {**(values["ids"] or {}), **old_ids}      # an id the library has wins
+    values = store.project_source_columns(table, values)      # id and rating columns from the merged ids
+    write = {}
+    for key, value in values.items():
+        if key in store.TRACKING:
+            write[key] = value
+        elif key == "ids":
+            if value != old_ids:
+                write["ids"] = value
+        elif not _filled(stored.get(key)) and _filled(value):
+            write[key] = value
+    return write
+
+
+def _filled_fields(write):
+    return [key for key in write if key not in store.TRACKING]
+
+
+def _nfo_moved(previous, nfo_path, nfo_time):
+    """The .nfo is another file, or the same file with another modification time, than the stored row was read from."""
+    return previous.get("nfo_path") != nfo_path or not _mtime_same(previous.get("nfo_mtime"), nfo_time)
 
 
 def _nfo_same(previous):
@@ -2114,6 +2165,8 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
     if previous:
         with job.timed("Waiting for other work on the movie"):
             hold(previous["id"])
+    # Taken before the folder is read: a change made while it is read shows on the next scan.
+    folder_stamp = _folder_stamp([folder]) if unit.get("own") else None
     old_paths = list((previous or {}).get("parts") or []) or ([previous["path"]] if previous and previous.get("path") else [])
     replaced = files_replaced(old_paths, unit["files"])
     if replaced and art_stem:
@@ -2165,6 +2218,7 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
     if job.mode == "incremental" and unchanged:
         if (previous["artwork"] or {}) != art:
             store.set_artwork("movies", previous["id"], art)
+        store.set_folder_mtime("movies", previous["id"], folder_stamp)
         _fill_named_edition(previous, unit)
         job.count("unchanged")
         job.detail(f"Unchanged: {os.path.basename(main or folder)}")
@@ -2188,8 +2242,12 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
         edition = canonical_edition(data.get("edition") or parsed["edition"])
         if not edition:
             edition = (_release_for(unit) or {}).get("edition")
+    # A stored movie read again keeps what the library holds; the .nfo only fills empty fields (Radarr rewrites its
+    # .nfo now and then). A movie whose title is still a disc folder's name is read in full.
+    fill = (previous is not None and _nfo_fills_only() and not _stale_part_movie(previous, unit["files"]))
+    stored = store.full_row("movies", previous["id"]) if fill else {}
     set_id = None
-    if data.get("set"):
+    if data.get("set") and not (fill and stored.get("set_id")):
         set_id = store.save_set(data["set"])
     values = {
         "path": unit["path"], "root": unit["root"], "folder": folder, "file_id": file_id,
@@ -2216,10 +2274,38 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
     if naming.part_dir_number(str(values.get("title") or "").strip()) is not None:
         # "CD2" is a disc folder, not the movie: an earlier scan, or an .nfo written from it, left it as the title.
         values["title"] = parsed["title"]
+    if fill and stored:
+        write = _fill_only("movies", stored, values)
+        if set_id is None:
+            write.pop("set_id", None)
+        if release_facts is not None and edition != stored.get("edition"):
+            write["edition"] = edition          # a new file brings its own edition
+        with job.timed("Saving the movie"):
+            store.fill_row("movies", previous["id"], write)
+            if nfo_path:
+                store.note_nfo_says("movies", previous["id"], values)
+        store.set_folder_mtime("movies", previous["id"], folder_stamp)
+        filled = _filled_fields(write)
+        if replaced and file_id and release_facts:
+            store.apply_release_names(file_id, release_facts)
+            job.note_replaced_movie(previous["id"])
+        name = os.path.basename(main or folder)
+        if filled:
+            job.log(f"Filled {', '.join(filled)} from the .nfo: {name}")
+        if file_changed or replaced or filled:
+            job.note_changed(previous["id"])
+            job.count("updated")
+        else:
+            if _nfo_moved(previous, nfo_path, nfo_time):
+                job.count("nfo_kept")
+            job.count("unchanged")
+            job.detail(f"Unchanged: {name}")
+        return
     with job.timed("Saving the movie"):
         store.claim_wanted_movie(ids.get("tmdb"), unit["path"], folder)
         movie_id, inserted = store.save_movie(values)
     hold(movie_id)
+    store.set_folder_mtime("movies", movie_id, folder_stamp)
     if replaced and file_id and release_facts:
         store.apply_release_names(file_id, release_facts)
         job.note_replaced_movie(movie_id)
@@ -2716,10 +2802,10 @@ def _scan_show(job, root, show, known_shows, known_files, units, file_list=None)
         previous = known_shows.get(show)
         if previous:
             hold(previous["id"])
-        return _scan_show_held(job, root, show, known_files, units, hold, file_list)
+        return _scan_show_held(job, root, show, known_files, units, hold, file_list, previous)
 
 
-def _scan_show_held(job, root, show, known_files, units, hold, file_list=None):
+def _scan_show_held(job, root, show, known_files, units, hold, file_list=None, previous=None):
     names = artwork.listing(show)
     nfo_path = _first_existing(show, names, ["tvshow.nfo"])
     data = (nfo.read_show(nfo_path) if nfo_path else None) or {}
@@ -2753,8 +2839,23 @@ def _scan_show_held(job, root, show, known_files, units, hold, file_list=None):
     if file_list is None:
         _show_unreadable(job, show)
         return None
-    store.claim_wanted_show(ids.get("tvdb"), ids.get("tmdb"), show)
-    show_id, inserted = store.save_show(values)
+    stored = store.full_row("tv_shows", previous["id"]) if previous and _nfo_fills_only() else {}
+    if stored:
+        # A stored show keeps what the library holds; its .nfo only fills empty fields.
+        write = _fill_only("tv_shows", stored, values)
+        store.fill_row("tv_shows", stored["id"], write)
+        if nfo_path:
+            store.note_nfo_says("tv_shows", stored["id"], values)
+        show_id, inserted = stored["id"], False
+        filled = _filled_fields(write)
+        if filled:
+            job.log(f"Filled {', '.join(filled)} from tvshow.nfo: {os.path.basename(show)}")
+            job.note_changed(show_id)
+        elif _nfo_moved(previous, nfo_path, values["nfo_mtime"]):
+            job.count("nfo_kept")
+    else:
+        store.claim_wanted_show(ids.get("tvdb"), ids.get("tmdb"), show)
+        show_id, inserted = store.save_show(values)
     hold(show_id)
     if inserted:
         job.note_changed(show_id)
@@ -2928,6 +3029,30 @@ def _process_episode_held(job, unit, hold):
         }
         if data.get("certifications"):
             values["certifications"] = data["certifications"]
+        stored = store.full_row("tv_episodes", previous["id"]) if previous is not None and _nfo_fills_only() else {}
+        if stored:
+            arrived = bool(stored.get("missing"))     # a placeholder whose file is here now
+            # A stored episode keeps what the library holds; its .nfo only fills empty fields.
+            write = _fill_only("tv_episodes", stored, values)
+            store.fill_row("tv_episodes", stored["id"], write)
+            if nfo_path:
+                store.note_nfo_says("tv_episodes", stored["id"], values)
+            filled = _filled_fields(write)
+            if key in replaced_keys:
+                job.note_replaced_episode(unit["show_id"], stored["id"])
+            if arrived or file_changed or key in replaced_keys or filled:
+                job.note_changed(unit["show_id"])
+                job.note_changed_episode(stored["id"])
+                job.count("added" if arrived else "updated")
+                if index == 0:
+                    verb = "Added" if arrived else "Updated"
+                    job.log(f"{verb} {os.path.basename(unit['path'])}" + (f": filled {', '.join(filled)} from the .nfo" if filled else ""))
+            else:
+                if _nfo_moved(previous, nfo_path, nfo_time):
+                    job.count("nfo_kept")
+                job.count("unchanged")
+                job.detail(f"Unchanged: {os.path.basename(unit['path'])}")
+            continue
         if key in replaced_keys:
             kept_metadata(previous, values)
         episode_id, inserted = store.save_episode(values)
@@ -2981,9 +3106,13 @@ def _take_show(job, root, show, known_shows, known_files, episode_index, stream)
         job.detail(f"Unchanged: {os.path.basename(show)}")
         return previous["id"], keep
     units = []
+    # Taken before the show is read, over the show folder and every folder that holds an episode.
+    folder_stamp = _folder_stamp([show] + [folder for folder, _name, _season in file_list])
     show_id = _scan_show(job, root, show, known_shows, known_files, units, file_list)
+    if show_id:
+        store.set_folder_mtime("tv_shows", show_id, folder_stamp)
     keep = {pair for unit in units for pair in naming.episode_pairs(unit["parsed"])}
-    updated = previous.get("updated_at") if previous else None
+    updated = (previous.get("folder_mtime") or previous.get("updated_at")) if previous else None
     for unit in units:
         pairs = naming.episode_pairs(unit["parsed"])
         if _episode_needs_work(job, unit, updated):

@@ -279,7 +279,9 @@ function scanFillControl(kind) {
         <p class="muted">On by default. A movie scan opens each .iso with ffprobe and MediaInfo and reads the real video, audio, and subtitle streams. Turn this off to read only the disc file name. A Blu-ray or UHD disc is tens of gigabytes, and reading it seeks through the whole image, so a scan takes longer while this is on. A TV scan always reads the disc file name.</p>` : ""}
         ${scanRefreshControls(kind)}
         <label class="choice"><input type="checkbox" data-video-scan-rewrite-nfo ${cfg.scan_rewrite_nfo ? "checked" : ""}> Rewrite .nfo files at the end of a scan</label>
-        <p class="muted">The last stage of a scan always writes an .nfo that is missing, from what the library already holds. When this is on, a full or deep scan also rewrites every .nfo in the scanned folders; an incremental scan and a webhook import still write only the missing ones. A file that already holds the same text is left alone and not counted. A .nfo.bak is kept when that backup option is on and a file really changes. The same choice is on the Movies and TV tabs.</p>`;
+        <p class="muted">The last stage of a scan always writes an .nfo that is missing, from what the library already holds. When this is on, a full or deep scan also rewrites every .nfo in the scanned folders; an incremental scan and a webhook import still write only the missing ones. A file that already holds the same text is left alone and not counted. A .nfo.bak is kept when that backup option is on and a file really changes. The same choice is on the Movies and TV tabs.</p>
+        <label class="choice"><input type="checkbox" data-video-scan-nfo-overwrite ${cfg.scan_nfo_overwrite ? "checked" : ""}> Read a changed .nfo over the library</label>
+        <p class="muted">Off by default. A scan reads a new movie, show or episode from its .nfo in full. When it reads one the library already holds again (its .nfo, video file or folder changed), the .nfo only fills fields that are empty in the library; nothing already there is replaced, so Radarr or Sonarr rewriting an .nfo changes nothing. Where the .nfo then says something else than the library, the item gets the NFO changes pill: open it to see the fields, keep a field from the .nfo, or write the library's values to the file. Turn this on to let a changed .nfo replace the library's values, except locked items and fields. The same choice is on the Movies and TV tabs.</p>`;
 }
 
 // Clean artwork as a scan stage: after the artwork lookup, before the .nfo files.
@@ -695,6 +697,7 @@ function readVideoSettings(root) {
         scan_refresh_dry_tv: sectionChecked(root, "tv", "[data-video-scan-refresh-dry]"),
         scan_download_tv_themes: sectionChecked(root, "tv", "[data-video-scan-themes]"),
         scan_rewrite_nfo: visibleChecked(root, "[data-video-scan-rewrite-nfo]"),
+        scan_nfo_overwrite: visibleChecked(root, "[data-video-scan-nfo-overwrite]"),
         scan_split_notify: checked("video-scan-split-notify"),
         sub_sync_notify: checked("video-sub-sync-notify"),
         subs_sync_after: checked("video-subs-sync-after"),

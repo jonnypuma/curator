@@ -942,7 +942,7 @@ function markedRow(row) {
 function nfoChangePill(row) {
     if (!row || (!row.nfo_stale && !row.nfo_family_stale)) return "";
     const title = row.nfo_stale
-        ? "The database has changes that are not in the stored NFO"
+        ? "The .nfo and the library differ. Open it to see the fields"
         : "A season or episode .nfo has changes that are not in the file";
     const clickable = row.id && row._kind !== "missing" && (row.nfo_stale || (row._kind === "show" && row.nfo_family_stale));
     if (clickable) {

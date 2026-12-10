@@ -247,7 +247,7 @@ def known_movies(roots):
         """
         SELECT id, path, folder, parts, nfo_path, nfo_mtime, file_id, artwork, set_id, edition,
                title, year, plot, tagline, ratings, rating, votes, actors, mpaa, certifications,
-               updated_at
+               updated_at, folder_mtime
         FROM movies WHERE root = ANY(%s)
         """,
         (list(roots),),
@@ -261,6 +261,56 @@ def _stamp_nfo(table, row_id, values):
     from curator.video import nfo_digest
 
     nfo_digest.remember(table, row_id, values)
+
+
+def set_folder_mtime(table, row_id, stamp):
+    """Record the newest modification time of a movie or show folder (and its sub-folders) as last read.
+
+    An incremental scan reads the folder again only when it is newer than this. updated_at is left alone."""
+    if table not in {"movies", "tv_shows"} or not row_id or stamp is None:
+        return
+    db.execute(f"UPDATE {table} SET folder_mtime = to_timestamp(%s) WHERE id = %s", (float(stamp), row_id))
+
+
+def full_row(table, row_id):
+    """Every column of one movie, show or episode row, or {}."""
+    if table not in {"movies", "tv_shows", "tv_episodes"} or not row_id:
+        return {}
+    return dict(db.fetchone(f"SELECT * FROM {table} WHERE id = %s", (row_id,)) or {})
+
+
+def fill_row(table, row_id, values):
+    """Write only these columns of one stored row. Locked rows and locked fields keep their metadata; the columns that
+    follow the disk (TRACKING) are always written. Artwork goes through set_artwork, which keeps sources and sizes."""
+    values = dict(values or {})
+    art = values.pop("artwork", None)
+    sets, params = [], []
+    for column, value in values.items():
+        if table in LOCKABLE and column not in TRACKING:
+            sets.append(f"{column} = CASE WHEN {table}.locked OR '{column}' = ANY({table}.locked_fields) "
+                        f"THEN {table}.{column} ELSE %s END")
+        else:
+            sets.append(f"{column} = %s")
+        params.append(_value(column, value))
+    if sets:
+        sets.append("updated_at = NOW()")
+        db.execute(f"UPDATE {table} SET {', '.join(sets)} WHERE id = %s", params + [row_id])
+    if isinstance(art, dict):
+        set_artwork(table, row_id, art)
+
+
+def note_nfo_says(table, row_id, read):
+    """Store the fingerprint of what the .nfo says (the stored row with the .nfo values over it) as the row's digest.
+
+    When the .nfo disagrees with the database the list shows the NFO changes pill, and its window lists the fields."""
+    from curator.video import nfo_digest
+
+    stored = db.fetchone(f"SELECT * FROM {table} WHERE id = %s", (row_id,))
+    if not stored or not stored.get("nfo_path"):
+        return
+    said = db.clean(dict(stored))
+    said.update(project_source_columns(table, dict(read or {})))
+    db.execute(f"UPDATE {table} SET nfo_digest = %s WHERE id = %s", (nfo_digest.fingerprint(table, said), row_id))
 
 
 def save_movie(values):
@@ -548,7 +598,7 @@ def find_title(media, title, year=None):
 
 def known_shows(roots):
     rows = db.fetchall(
-        "SELECT id, path, nfo_path, nfo_mtime, artwork, updated_at, tvdb_id FROM tv_shows WHERE root = ANY(%s)", (list(roots),)
+        "SELECT id, path, nfo_path, nfo_mtime, artwork, updated_at, folder_mtime, tvdb_id FROM tv_shows WHERE root = ANY(%s)", (list(roots),)
     )
     return {row["path"]: row for row in rows}
 

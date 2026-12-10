@@ -505,7 +505,7 @@ function renderVideoScanModal() {
     }
     paintScanMeters("video-scan", scan);
     const status = document.getElementById("video-scan-status");
-    const counts = scan.total ? `${scan.processed || 0}/${scan.total}` : "";
+    const counts = scanCountsUnlessSaid(scan);
     const tones = { running: "is-running", paused: "is-running", completed: "is-done", failed: "is-failed", cancelled: "is-stopped" };
     status.className = `scan-status ${tones[scan.status] || ""}`;
     const wait = !running ? scanWaitNote(view.focus) : "";

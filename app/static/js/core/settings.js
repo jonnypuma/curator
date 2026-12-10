@@ -168,6 +168,14 @@ function renderSettings() {
             <label class="field">Save a downloaded music video ${typeof videoSelect === "function" ? videoSelect("video-mv-folder-rule", (typeof videoCfg === "function" ? videoCfg() : {}).mv_folder_rule || "artist", [["artist", "in the artist's folder (made when it is missing)"], ["existing", "in the artist's folder only when there already is one"], ["flat", "at the top of the Music videos folder"]]) : ""}</label>
             <p class="muted">Used by + Add from YouTube on the Music videos tab. The file is named Artist - Title (Year). An artist folder is found whatever its spelling (AC/DC, AC-DC and ac dc are the same folder), so a second folder is not made for the same artist. The button needs a folder with the media type Music videos above.</p>
         </section>
+        <section class="settings-section" data-tab="general"><h3>YouTube sign-in for yt-dlp</h3>
+            <p class="muted">When YouTube answers yt-dlp with "Sign in to confirm you're not a bot", trailer, theme song and music video downloads need the cookies of a browser that is signed in to YouTube. Curator cannot sign in itself. Open a private browser window, sign in to YouTube there, export the cookies of youtube.com as a cookies.txt file (Netscape format; yt-dlp's wiki names browser add-ons that do this), then close that window without signing out and upload the file here. Signing out in that window ends the session the file holds. The file is kept in the config folder as youtube-cookies.txt, readable by Curator only, and is never shown again; every download uses its own copy of it. When YouTube stops taking it, the download log says so: upload a new one. Use an account you do not mind tying to these downloads.</p>
+            <p class="muted" data-ytdlp-cookies-status>Checking for a cookies file…</p>
+            <p><button type="button" class="btn-ghost" data-action="ytdlp-cookies-upload">Upload cookies.txt</button>
+                <button type="button" class="btn-ghost" data-action="ytdlp-cookies-test">Test</button>
+                <button type="button" class="btn-ghost btn-remove" data-action="ytdlp-cookies-remove">Remove</button></p>
+            <p class="muted" data-ytdlp-cookies-note></p>
+        </section>
         <section class="settings-section" data-tab="general"><h3>Prune safety</h3>
             <label class="choice"><input type="checkbox" id="prune-safety" ${cfg.prune_safety !== false ? "checked" : ""}> Hold back removals when too much is missing</label>
             <p class="muted">On: a scan does not remove missing items from the database when more than 20 % of a mount, or of one library path, cannot be found (a drive that came back half-empty). They stay in the library marked Not found, and you can remove them with Remove all not found. Off: the scan removes whatever it cannot find, whatever the share. A library path that is readable but completely empty is always left alone. Applies to music, movies and TV shows. No file is ever touched.</p>
@@ -364,6 +372,83 @@ function renderSettings() {
     paintStorage();
     bindGeneralRuntime();
     if (typeof loadImdbDataStatus === "function") loadImdbDataStatus();
+    loadYtdlpCookies();
+}
+
+function paintYtdlpCookies(info) {
+    const status = document.querySelector("[data-ytdlp-cookies-status]");
+    if (!status) return;
+    const present = !!(info && info.present);
+    let text = "No cookies file is saved. yt-dlp asks YouTube without signing in.";
+    if (info && info.error) text = info.error;
+    else if (present) {
+        const when = info.saved_at ? new Date(info.saved_at).toLocaleString() : "";
+        text = `A cookies file with ${info.cookies || 0} YouTube cookie${info.cookies === 1 ? "" : "s"} is saved${when ? `, uploaded ${when}` : ""}. Every yt-dlp download uses it.`;
+    }
+    status.textContent = text;
+    status.className = present && !(info && info.error) ? "key-set" : "muted";
+    document.querySelectorAll("[data-action='ytdlp-cookies-test'], [data-action='ytdlp-cookies-remove']").forEach((button) => {
+        button.disabled = !present;
+    });
+}
+
+function ytdlpCookiesNote(text, good) {
+    const note = document.querySelector("[data-ytdlp-cookies-note]");
+    if (!note) return;
+    note.textContent = text || "";
+    note.className = good ? "key-set" : "muted";
+}
+
+async function loadYtdlpCookies() {
+    try {
+        paintYtdlpCookies(await api("/api/v1/ytdlp/cookies"));
+    } catch (error) {
+        paintYtdlpCookies({ error: (error && error.message) || "Could not check the cookies file." });
+    }
+}
+
+function uploadYtdlpCookies() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".txt,text/plain";
+    input.addEventListener("change", async () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        if (file.size > 1024 * 1024) {
+            ytdlpCookiesNote("That file is too large for a cookies file.", false);
+            return;
+        }
+        try {
+            const text = await file.text();
+            paintYtdlpCookies(await api("/api/v1/ytdlp/cookies", { method: "POST", body: { text } }));
+            ytdlpCookiesNote("Saved. Press Test to check that YouTube takes it.", true);
+        } catch (error) {
+            ytdlpCookiesNote((error && error.message) || "The cookies file was not saved.", false);
+        }
+    });
+    input.click();
+}
+
+async function testYtdlpCookies(button) {
+    beginConnectionTest(button);
+    ytdlpCookiesNote("Asking YouTube for one video with the cookies file…", false);
+    try {
+        const data = await api("/api/v1/ytdlp/cookies/test", { method: "POST", body: {} });
+        ytdlpCookiesNote(data.message, true);
+        paintConnectionTest(button, true);
+    } catch (error) {
+        ytdlpCookiesNote((error && error.message) || "yt-dlp did not reach YouTube.", false);
+        paintConnectionTest(button, false);
+    }
+}
+
+async function removeYtdlpCookies() {
+    try {
+        paintYtdlpCookies(await api("/api/v1/ytdlp/cookies", { method: "DELETE" }));
+        ytdlpCookiesNote("The cookies file was deleted.", true);
+    } catch (error) {
+        ytdlpCookiesNote((error && error.message) || "The cookies file was not deleted.", false);
+    }
 }
 
 function bindGeneralRuntime() {
