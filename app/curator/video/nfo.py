@@ -270,6 +270,32 @@ def read_movie(path):
     return data
 
 
+_IMDB_LINK = re.compile(r"imdb\.com/(?:[a-z]{2}/)?title/(tt\d{7,9})", re.I)
+_IMDB_BARE = re.compile(r"(?<![a-z0-9])(tt\d{7,9})(?![0-9])", re.I)
+_TMDB_LINK = re.compile(r"themoviedb\.org/movie/(\d+)", re.I)
+
+
+def link_ids(path):
+    """The IMDb and TMDB ids a release group's .nfo (plain text, not Kodi XML) links to, as Kodi reads them.
+
+    A bare tt number counts only when it is the only one in the file."""
+    text = _read_text(path) if path else ""
+    ids = {}
+    if not text:
+        return ids
+    linked = {match.lower() for match in _IMDB_LINK.findall(text)}
+    if len(linked) == 1:
+        ids["imdb"] = linked.pop()
+    elif not linked:
+        bare = {match.lower() for match in _IMDB_BARE.findall(text)}
+        if len(bare) == 1:
+            ids["imdb"] = bare.pop()
+    tmdb = set(_TMDB_LINK.findall(text))
+    if len(tmdb) == 1:
+        ids["tmdb"] = tmdb.pop()
+    return ids
+
+
 def read_show(path):
     roots = _blocks(_read_text(path), "tvshow")
     if not roots:

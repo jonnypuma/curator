@@ -165,6 +165,7 @@ const MOVIE_RIBBONS = [
     ["nfo", "NFO changes", (m) => !!m.nfo_stale],
     ["noposter", "No poster", (m) => !(m.artwork || []).includes("poster")],
     ["noimdb", "No IMDb rating", (m) => !(Number(m.rating_imdb) > 0)],
+    ["plot_tba", "Plot TBA", (m) => !!m.plot_tba],
     ["probefail", "Probe failed", (m) => !!m.probe_error],
     ["health", "Health warnings", (m) => healthWords(m).length > 0],
     ["corrupt", "Corrupt", (m) => (m.health || []).includes("corrupt")],

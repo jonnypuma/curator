@@ -21,6 +21,7 @@ from collections import deque
 from concurrent.futures import FIRST_COMPLETED, CancelledError, ThreadPoolExecutor, wait as wait_futures
 from datetime import datetime, timezone
 
+from curator.scrapers import merge
 from curator.video import activity, artwork, mediainfo_xml, naming, nfo, probe, store
 
 logger = logging.getLogger(__name__)
@@ -184,10 +185,13 @@ def status(include_log=True, media=None):
         snapshot["pending_match"] = len(movies) + len(shows)
         snapshot["pending_match_movies"] = len(movies)
         snapshot["pending_match_tv"] = len(shows)
+        snapshot["needs_match_movies"], snapshot["needs_match_tv"] = store.needs_match_counts()
     except Exception:
         snapshot["pending_match"] = 0
         snapshot["pending_match_movies"] = 0
         snapshot["pending_match_tv"] = 0
+        snapshot["needs_match_movies"] = 0
+        snapshot["needs_match_tv"] = 0
     return snapshot
 
 
@@ -1236,7 +1240,7 @@ def _fill_only(table, stored, values):
         elif key == "ids":
             if value != old_ids:
                 write["ids"] = value
-        elif not _filled(stored.get(key)) and _filled(value):
+        elif not _filled(stored.get(key), key) and _filled(value, key):
             write[key] = value
     return write
 
@@ -2014,12 +2018,12 @@ def _movie_name(unit):
     return naming.parse_title(os.path.basename(main), strip_ext=True)
 
 
-def _filled(value):
-    """True when a stored field already has something worth keeping."""
+def _filled(value, key=None):
+    """True when a stored field already has something worth keeping. A plot of "TBA" and the like is not."""
     if value is None:
         return False
     if isinstance(value, str):
-        return bool(value.strip())
+        return bool(value.strip()) and not merge.blank(key, value)
     if isinstance(value, (list, dict)):
         return len(value) > 0
     if isinstance(value, (int, float)):
@@ -2028,14 +2032,27 @@ def _filled(value):
 
 
 def kept_metadata(previous, values):
-    """Keep title, year, plot, tagline, ratings, cast and certification when the stored copy has them.
+    """Keep title, year, plot, tagline, ratings, cast, certification and ids when the stored copy has them.
 
-    An empty field is left for the new .nfo, folder name or scrape to fill in.
+    An empty field is left for the new .nfo, folder name or scrape to fill in. An id the new file's .nfo names wins:
+    the folder may now hold another film.
     """
     if not previous:
         return values
+    old_ids = previous.get("ids") if isinstance(previous.get("ids"), dict) else {}
+    old_ids = {key: value for key, value in old_ids.items() if value}
+    for key, column in (("imdb", "imdb_id"), ("tmdb", "tmdb_id")):
+        if previous.get(column) and key not in old_ids:
+            old_ids[key] = previous[column]
+    if old_ids:
+        new_ids = values.get("ids") or {}
+        if not (new_ids.get("tmdb") or new_ids.get("imdb")):
+            merged = {**old_ids, **new_ids}
+            values["ids"] = merged
+            values["imdb_id"] = merged.get("imdb")
+            values["tmdb_id"] = merged.get("tmdb")
     for key in ("title", "plot", "tagline", "mpaa"):
-        if _filled(previous.get(key)):
+        if _filled(previous.get(key), key):
             values[key] = previous.get(key)
     if _filled(previous.get("year")):
         values["year"] = previous.get("year")
@@ -2162,6 +2179,9 @@ def _fill_named_edition(previous, unit):
         store.set_movie_edition(previous["id"], previous.get("file_id"), edition)
 
 
+_LINK_NAMES = {"imdb": "IMDb", "tmdb": "TMDB"}
+
+
 def _process_movie(job, unit, known_files, known_movies, listings):
     with activity.holding() as hold:
         _process_movie_held(job, unit, known_files, known_movies, listings, hold)
@@ -2243,10 +2263,17 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
 
     parsed = _movie_name(unit)
     data = nfo.read_movie(nfo_path) if nfo_path else None
+    linked = {}
     if nfo_path and data is None:
-        job.log(f"Unreadable .nfo, using the folder name: {nfo_path}")
+        # A release group's .nfo is plain text, often with an IMDb link: Kodi takes the movie from that link too.
+        linked = nfo.link_ids(nfo_path)
+        if linked:
+            job.log(f"Not a Kodi .nfo, using its {' and '.join(_LINK_NAMES[key] for key in sorted(linked))} link: {nfo_path}")
+        else:
+            job.log(f"Unreadable .nfo, using the folder name: {nfo_path}")
     data = data or {}
     ids = dict(parsed["ids"])
+    ids.update(linked)
     ids.update(data.get("ids") or {})
     release_facts = _release_for(unit) if replaced else None
     if file_id and data.get("source") and not replaced:

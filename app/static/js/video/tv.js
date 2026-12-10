@@ -137,6 +137,7 @@ const TV_RIBBONS = [
         return !(art && art.poster);
     }],
     ["noimdb", "No IMDb rating", (row) => tvGap(row, "no_imdb_count", (e) => !(Number(e.rating_imdb) > 0)), "no_imdb_count"],
+    ["plot_tba", "Plot TBA", (row) => (row._kind === "show" && !!row.plot_tba) || tvGap(row, "plot_tba_count", (e) => !!e.plot_tba), "plot_tba_count"],
     ["probefail", "Probe failed", (row) => !!row.probe_error],
     ["corrupt", "Corrupt", (row) => tvGap(row, "corrupt_count", (e) => (e.health || []).includes("corrupt")), "corrupt_count"],
     ["scrapefail", "Scrape failed", (row) => !!row.scrape_error],

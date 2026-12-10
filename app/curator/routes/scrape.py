@@ -286,8 +286,8 @@ def undo_match(body: UndoMatchBody):
 
 @router.get("/match/pending")
 def pending_matches(media: str = ""):
-    """Movies and shows waiting for Apply match, with the folder each one came from."""
-    items = store.pending_match_items()
+    """Movies and shows that need a match: held for Apply match, no confident match, or no id. With the folder."""
+    items = store.needs_match_items()
     if media in {"movies", "tv"}:
         kind = "movie" if media == "movies" else "show"
         items = [item for item in items if item["kind"] == kind]

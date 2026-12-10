@@ -1017,16 +1017,16 @@
     <div id="pending-match-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pending-match-title">
         <div class="modal-content modal-wide">
             <div class="modal-header">
-                <h2 id="pending-match-title">Apply match</h2>
+                <h2 id="pending-match-title">Needs a match</h2>
                 <button type="button" class="btn-ghost" data-close="pending-match-modal">Close</button>
             </div>
             <div class="modal-body">
-                <p class="muted">The scan found these but had no TMDB or TVDB id for them, so it kept the match in the database and wrote no files. Apply match writes their .nfo and artwork. If a title is wrong, fix its match first.</p>
+                <p class="muted">These have no confirmed match. <b>Found by name</b>: the scan matched the folder or file name but had no TMDB or TVDB id, so it kept the match in the database and wrote no files; Apply found matches writes their .nfo and artwork. <b>No confident match</b>: the lookup found nothing it could trust. <b>Not looked up yet</b>: the next scan of its library folder tries again. Fix match picks the right title for any row.</p>
                 <div id="pending-match-list" class="pending-match-list"></div>
             </div>
             <div class="scan-results-footer">
                 <div class="job-actions">
-                    <button type="button" class="btn-primary" data-action="video-apply-match-confirm">Apply all</button>
+                    <button type="button" class="btn-primary" data-action="video-apply-match-confirm">Apply found matches</button>
                     <button type="button" class="btn-ghost" data-close="pending-match-modal">Cancel</button>
                 </div>
             </div>
@@ -1545,6 +1545,7 @@
             </div>
             <div class="scan-results-footer">
                 <div class="job-actions">
+                    <button type="button" id="scan-results-match" class="btn-primary hidden" data-action="video-apply-match">Needs a match</button>
                     <button type="button" class="btn-ghost" data-action="scan-results-copy">Copy results</button>
                     <button type="button" class="btn-ghost" data-action="copy-job" data-job="scan">Copy status</button>
                     <button type="button" class="btn-ghost" data-action="export-job" data-job="scan">Export JSON</button>

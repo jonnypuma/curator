@@ -1,5 +1,22 @@
 # Changelog
 
+## v4.9.5 — 2026-12-10 — Plots of TBA are replaced and can be filtered
+
+- **A plot of TBA counts as empty.** Some sources put *TBA*, *TBD*, *To be announced*, *No overview found* or *N/A* in the plot of a movie or episode they have nothing on yet, and once stored it stayed: a scrape that only fills empty fields saw a plot and left it. Such a plot (and outline and tagline) is now treated as empty everywhere. The next scrape replaces it with a real plot from whichever source has one, whatever the overwrite setting; a placeholder from one source no longer wins over a real plot from the next, and never replaces a real plot. A full scan with Plot among its fields, Scrape what is missing and Missing metadata pick these items up.
+- **Plot TBA filter.** Movies and TV Shows have a Plot TBA quick filter. On TV a show matches when it or one of its episodes has a placeholder plot, and selecting under the filter ticks only those episodes. A saved filter with Plot TBA can run Scrape what is missing on a schedule.
+
+## v4.9.4 — 2026-12-10 — Movies with no match are looked up again and listed in Needs a match
+
+- **Every scan looks up again the movies and shows that have no match.** A quick scan only looked up what it had just read, so a title it skipped (another scrape was running) or one that had lost its ids was never looked up again. Now each scan also looks up the titles of its library folder that have no id, no failed lookup and no held match. One that still finds nothing gets a scrape error and is not asked for again.
+- **Needs a match.** The Scan window's Apply match button is now Needs a match (N), and the scan results show it too. The window lists every movie and show with no confirmed match and why: found by name and waiting for Apply match, no confident match, or no id and not looked up yet. Each row has Fix match; Apply found matches writes the held ones.
+- **A replaced video file keeps the movie's ids.** A file upgraded or copied in by hand dropped the TMDB and IMDb ids when Read a changed .nfo in full was on, so its artwork could not be fetched by id. The ids now stay unless the new file's .nfo names others.
+- **A release group's .nfo gives its IMDb id.** Many scene folders hold a text .nfo with an IMDb link instead of Kodi XML. Curator ignored it and searched by the folder name; it now takes the linked IMDb or TMDB id, as Kodi does.
+- **Release names with one stray space** ("From.Dusk.Till.Dawn.3.The.Hangman s.Daughter") lose their dots like any other release name.
+
+## v4.9.3 — 2026-12-10 — A long job stays in the Jobs panel
+
+- **A long job no longer disappears from the Jobs panel.** The panel lists the 20 newest jobs, so a long one (a lyrics download for the whole library) dropped out of it, and out of the status bar, once twenty short jobs (Kodi library scans after imports) had started after it. It went on running but looked as if it had stopped. Running and queued jobs are now always listed, then the 20 newest finished ones.
+
 ## v4.9.2 — 2026-12-10 — Jobs continue after a restart
 
 - **Jobs continue after a restart.** A restart (a rebuild or an update) stopped every job that runs on its own, such as a lyrics download for the whole library, and the Jobs panel only said *Interrupted by restart*. Those jobs now start again by themselves with the items they had not done, as scans already did: missing lyrics, missing album and artist artwork, bulk album actions, the match batch, Look up, the audio audit, fingerprinting, ReplayGain, the IMDb data refresh, music video downloads, subtitle OCR and automatic subtitle sync. Splitting episodes goes on with the next file and leaves the one it was splitting alone. A Lidarr search that the queue runs again after a restart now shows as running instead of interrupted.

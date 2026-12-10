@@ -322,7 +322,10 @@ def group_stacks(names):
 
 
 def _spaced(text):
-    if " " not in text.strip():
+    stripped = text.strip()
+    # Dots and underscores separate the words of a release name. A name with one stray space
+    # ("Hangman s.Daughter") is still dotted; "Mr. & Mrs. Smith" has more spaces than dots and keeps them.
+    if " " not in stripped or len(re.findall(r"[._]", stripped)) > stripped.count(" ") * 2:
         text = text.replace(".", " ").replace("_", " ")
     return re.sub(r"\s+", " ", text).strip(" -._")
 

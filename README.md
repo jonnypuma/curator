@@ -236,6 +236,12 @@ A matching `<video>.cmm_mediainfo.xml` is used on an incremental or full scan wh
 
 When **Download missing metadata and artwork during a scan** is on, a movie or show is looked up once. That title's sources are asked together, the metadata is written, and that title's missing images are downloaded before the next title starts. **Limited artwork search** on that same pass downloads a missing poster only. When artwork download is off, the pass still writes metadata and the log says images were skipped. An incremental scan does this for items that are new or changed. A full scan does it for anything still missing. A deep scan looks up every item again. Locked items and locked fields stay as they are. Movie sets stay a separate set scrape. Music still looks up biographies and reviews first, then missing covers.
 
+**Placeholder plots.** Some sources give a plot of *TBA*, *TBD*, *To be announced*, *No overview found* or *N/A* for a
+movie or episode they have nothing on yet. Curator treats such a plot (or outline or tagline) as empty: the next scrape
+fills it with a real plot from any source and any overwrite setting, a placeholder never replaces a real plot, and a full
+scan with Plot among its fields looks those items up again. The **Plot TBA** quick filter on Movies and TV Shows lists
+them (on TV a show matches when it or one of its episodes has one), and Missing metadata selects them too.
+
 Trailer download, when that scan option is on, runs during the lookup. Several trailers download at once, up to the scrape concurrency (1 to 12, default 4). A trailer is downloaded when none is on disk, or when the file is below the quality set under General and YouTube has a taller copy. A file that already meets the setting is left alone, and so is a file when YouTube has nothing taller. The new file is still capped at the setting. When the lookup is off, the trailer step runs on its own. An incremental scan does this for items that are new or changed. A full or deep scan does it for every movie, show, or season that already has a trailer link. A title whose YouTube link is saved during the lookup starts its download then.
 
 **Update client libraries after a scan.** Under During a scan on the Movies, TV and Music settings, three switches
@@ -314,6 +320,15 @@ The scrape window keeps its progress bar, status line and **Start scrape** butto
   Recent says what became of the title. For seven days afterwards the
   movie or show page has **Undo Fix Match**, which puts back the metadata, seasons, episodes, artwork and .nfo files from
   just before it (artwork and .nfo files the Fix Match added go to the recycle bin; video files are not touched).
+- **Needs a match** (in the Scan window, and in the scan results when there are any) lists every movie or show with no
+  confirmed match and says why: *Found by name* (the scan matched the folder or file name but had no id, so it kept the
+  match in the database and wrote no files; **Apply found matches** writes them), *No confident match* (the lookup found
+  nothing it could trust), or *No id, not looked up yet*. Each row has **Fix match**. Every scan, a quick one too, looks
+  up again the titles of its library folder that have no id and no failed lookup, so a title skipped while another
+  scrape was running, or one that lost its ids, gets its match on the next scan.
+- A movie whose .nfo is a release group's text file instead of Kodi XML takes the IMDb or TMDB id that file links to,
+  as Kodi does. When a video file is replaced (an upgrade, or a file copied in by hand), the movie keeps its ids unless
+  the new file's .nfo names others, so its missing artwork is fetched by id and not by name.
 - TheTVDB can supply movie metadata and artwork when it is selected for that movie. The movie's identity stays its TMDB id. A TheTVDB release date from another year is not used as the premiere.
 - **Custom scrapers** on a movie, show, season, episode, or album saves a source order for that item. An empty choice follows the global order. A season or episode does not inherit the show's choice.
 - The padlock locks an item. Scans, scrapes, and edits leave a locked item alone, and locking a show
@@ -563,7 +578,7 @@ the ones it added or read again. A tag is only added, never taken off when an it
 written as a Kodi smart playlist (see below). A movie or TV filter can also run an **action** on a schedule: Scrape
 what is missing, Quick integrity check or Download trailers, every day or every week at a chosen hour, for what it matches
 then. It runs as a job in the Jobs panel, and the Saved menu has **Run now**. An action reads the ribbons a scan does plus
-New, Latest added, Not scraped, Scrape failed, No NFO, No poster, No trailer and Ignored (and for movies Upgrade
+New, Latest added, Not scraped, Scrape failed, No NFO, No poster, No trailer, Plot TBA and Ignored (and for movies Upgrade
 available, Duplicate, Probe failed and Corrupt); a filter with nothing the server can read cannot get an action. See Tags above for
 how tags are written.
 

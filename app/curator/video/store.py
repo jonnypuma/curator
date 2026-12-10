@@ -7,9 +7,20 @@ import os
 
 from psycopg.types.json import Jsonb
 
+from curator.scrapers.merge import PLACEHOLDER_PATTERN, placeholder
 from curator.video import health, integrity
 from resonance import db
 from resonance.paths import like_prefix
+
+
+def placeholder_sql(column):
+    """True when the column holds a stand-in plot such as "TBA" (merge.placeholder in SQL)."""
+    return f"COALESCE({column} ~* '{PLACEHOLDER_PATTERN}', false)"
+
+
+def no_plot_sql(column):
+    """The plot is empty or only a placeholder."""
+    return f"(btrim(COALESCE({column}, '')) = '' OR {placeholder_sql(column)})"
 
 logger = logging.getLogger(__name__)
 
@@ -247,7 +258,7 @@ def known_movies(roots):
         """
         SELECT id, path, folder, parts, nfo_path, nfo_mtime, file_id, artwork, set_id, edition,
                title, year, plot, tagline, ratings, rating, votes, actors, mpaa, certifications,
-               updated_at, folder_mtime
+               ids, imdb_id, tmdb_id, updated_at, folder_mtime
         FROM movies WHERE root = ANY(%s)
         """,
         (list(roots),),
@@ -421,6 +432,61 @@ def pending_match_items():
     items = [{"kind": "movie", "id": r["id"], "title": r["title"], "year": r.get("year"), "path": r.get("folder") or r.get("path")} for r in movies]
     items += [{"kind": "show", "id": r["id"], "title": r["title"], "year": r.get("year"), "path": r.get("path")} for r in shows]
     return items
+
+
+# A movie or show with no id at all: a lookup has nothing to go on but its name.
+_NO_ID_SQL = {
+    "movies": "COALESCE(imdb_id, '') = '' AND COALESCE(tmdb_id, '') = '' "
+              "AND NOT (COALESCE(ids, '{}'::jsonb) ?| ARRAY['imdb', 'tmdb'])",
+    "tv_shows": "COALESCE(imdb_id, '') = '' AND COALESCE(tmdb_id, '') = '' AND COALESCE(tvdb_id, '') = '' "
+                "AND NOT (COALESCE(ids, '{}'::jsonb) ?| ARRAY['imdb', 'tmdb', 'tvdb'])",
+}
+_IN_LIBRARY_SQL = "NOT locked AND status IS DISTINCT FROM 'IGNORED' AND NOT wanted AND path NOT LIKE 'wanted://%%'"
+
+
+def unmatched_ids(media, roots):
+    """Movies or shows under these folders with no id that no lookup has failed on and none holds for Apply match.
+
+    A scan looks these up again, so one a busy moment skipped, or one that lost its ids, gets its match."""
+    table = "movies" if media == "movies" else "tv_shows"
+    rows = db.fetchall(
+        f"SELECT id FROM {table} WHERE root = ANY(%s) AND {_IN_LIBRARY_SQL} AND {_NO_ID_SQL[table]} "
+        "AND COALESCE(scrape_error, '') = '' AND pending_match IS NULL",
+        (list(roots or []),),
+    )
+    return [str(row["id"]) for row in rows]
+
+
+def needs_match_items():
+    """Every movie and show that needs a person to confirm or pick its match, with the reason.
+
+    held: a scan found it by name and holds it for Apply match. failed: the lookup found no confident match.
+    none: it has no id and has not been looked up since."""
+    items = []
+    for table, kind in (("movies", "movie"), ("tv_shows", "show")):
+        folder = "COALESCE(folder, path)" if table == "movies" else "path"
+        rows = db.fetchall(
+            f"SELECT id::text AS id, title, year, {folder} AS path, scrape_error, pending_match IS NOT NULL AS held "
+            f"FROM {table} WHERE pending_match IS NOT NULL OR ({_IN_LIBRARY_SQL} AND {_NO_ID_SQL[table]}) "
+            "ORDER BY sort_title NULLS LAST, title"
+        )
+        for row in rows:
+            reason = "held" if row.get("held") else ("failed" if row.get("scrape_error") else "none")
+            items.append({"kind": kind, "id": row["id"], "title": row["title"], "year": row.get("year"),
+                          "path": row.get("path"), "reason": reason, "error": row.get("scrape_error") or ""})
+    return items
+
+
+def needs_match_counts():
+    """How many movies and how many shows the Needs a match window lists."""
+    counts = []
+    for table in ("movies", "tv_shows"):
+        row = db.fetchone(
+            f"SELECT count(*)::int AS n FROM {table} WHERE pending_match IS NOT NULL "
+            f"OR ({_IN_LIBRARY_SQL} AND {_NO_ID_SQL[table]})"
+        )
+        counts.append(int((row or {}).get("n") or 0))
+    return counts[0], counts[1]
 
 
 def pending_match_count():
@@ -1036,7 +1102,7 @@ def _movie_rows(where="", params=()):
                m.tags, m.trailer, m.has_local_trailer, m.has_local_theme, {nfo_digest.sig_sql("movies", "m")},
                concat_ws(' ', array_to_string(m.writers, ' '), array_to_string(m.tags, ' '),
                          (SELECT string_agg(e->>'name', ' ') FROM jsonb_array_elements(COALESCE(m.actors, '[]'::jsonb)) e)) AS search_extra,
-               (m.plot IS NOT NULL AND btrim(m.plot) <> '') AS has_plot, m.artwork,
+               (NOT {no_plot_sql('m.plot')}) AS has_plot, {placeholder_sql('m.plot')} AS plot_tba, m.artwork,
                {source_column_sql("m")},
                m.created_at, m.date_added, m.disc_format, cardinality(m.parts) AS part_count,
                m.locked, m.scraped_at, m.scrape_error, m.duplicate_release, m.prune_held, m.wanted,
@@ -1237,7 +1303,7 @@ def _family_nfo_shows(show_ids=None):
 GAP_KEYS = ("no_imdb_count", "no_subs_count", "no_en_subs_count", "multi_audio_count",
             "unknown_audio_count", "unknown_subs_count", "no_thumb_count", "no_nfo_count",
             "uhd_count", "fhd_count", "fel_count", "dv_count", "hdr10plus_count", "hdr10_count", "hlg_count", "sdr_count",
-            "corrupt_count")
+            "corrupt_count", "plot_tba_count")
 # Per-show quality totals and the episode filter each one counts.
 QUALITY_GAPS = {"uhd_count": "uhd", "fhd_count": "fhd", "fel_count": "fel", "dv_count": "dv",
                 "hdr10plus_count": "hdr10plus", "hdr10_count": "hdr10", "hlg_count": "hlg", "sdr_count": "sdr"}
@@ -1257,7 +1323,7 @@ def _episode_gaps(show_ids=None):
         params = (list(show_ids),)
     rows = db.fetchall(
         f"""
-        SELECT e.show_id, e.rating_imdb, e.artwork, e.nfo_path, f.audio_tracks, f.subtitle_tracks, f.external_subtitles,
+        SELECT e.show_id, e.rating_imdb, e.artwork, e.nfo_path, {placeholder_sql('e.plot')} AS plot_tba, f.audio_tracks, f.subtitle_tracks, f.external_subtitles,
                f.resolution, f.hdr_format, f.hdr_secondary, f.dovi_profile, f.dovi_el_type,
                f.integrity, f.integrity_size, f.integrity_mtime, f.size_bytes, f.mtime
         FROM tv_episodes e LEFT JOIN video_files f ON f.id = e.file_id
@@ -1288,6 +1354,8 @@ def _episode_gaps(show_ids=None):
             count["no_thumb_count"] += 1
         if not row.get("nfo_path"):
             count["no_nfo_count"] += 1
+        if row.get("plot_tba"):
+            count["plot_tba_count"] += 1
         if integrity.corrupt(row):
             count["corrupt_count"] += 1
         for key, name in QUALITY_GAPS.items():
@@ -1332,6 +1400,7 @@ EPISODE_FILTERS = {
     "hlg": lambda f: f.get("hdr_format") == "hlg" or f.get("hdr_secondary") == "HLG",
     "sdr": lambda f: f.get("hdr_format") == "sdr",
     "multi": lambda f: len(_span(f.get("file_span"))) > 1,
+    "plot_tba": lambda f: placeholder(f.get("plot")),
 }
 # Filters that are about the show or the season, never about an episode: no episode passes them.
 SHOW_ONLY_FILTERS = {"noposter", "notrailer", "missing_trailer", "missing_theme", "unmatched"}
@@ -1378,7 +1447,7 @@ def tv_selection(show_ids, filters=None):
         rows = db.fetchall(
             """
             SELECT e.id, e.show_id, e.season_id, e.rating_imdb, e.artwork, e.nfo_path, e.locked, e.status, e.scrape_error,
-                   e.scraped_at, e.duplicate_release, e.upgrade_source_id, e.upgrade_copy_path, e.file_span,
+                   e.scraped_at, e.duplicate_release, e.upgrade_source_id, e.upgrade_copy_path, e.file_span, e.plot,
                    f.audio_tracks, f.subtitle_tracks, f.external_subtitles, f.resolution, f.hdr_format, f.hdr_secondary,
                    f.dovi_profile, f.dovi_el_type, f.probe_error,
                    f.integrity, f.integrity_size, f.integrity_mtime, f.size_bytes, f.mtime
@@ -1420,7 +1489,7 @@ def _show_rows(where="", params=()):
                          (SELECT string_agg(e->>'name', ' ') FROM jsonb_array_elements(COALESCE(s.actors, '[]'::jsonb)) e)) AS search_extra,
                s.imdb_id, s.tvdb_id, s.tmdb_id, s.status, s.path, s.root, s.nfo_path, s.nfo_path IS NOT NULL AS has_nfo,
                {source_column_sql("s")},
-               (s.plot IS NOT NULL AND btrim(s.plot) <> '') AS has_plot,
+               (NOT {no_plot_sql('s.plot')}) AS has_plot, {placeholder_sql('s.plot')} AS plot_tba,
                s.artwork, s.created_at, s.locked, s.scraped_at, s.scrape_error, s.wanted, s.prune_held,
                GREATEST(s.created_at, ep.last_added) AS last_added,
                (SELECT count(*)::int FROM tv_seasons x WHERE x.show_id = s.id) AS season_count,
@@ -1567,7 +1636,7 @@ def show_detail(show_id):
     episodes = db.fetchall(
         f"""
         SELECT e.id, e.season_id, e.season_number, e.episode_number, e.title, e.plot, e.aired, e.status, e.scrape_error, e.scraped_at,
-               (e.plot IS NOT NULL AND btrim(e.plot) <> '') AS has_plot, e.playcount, e.nfo_digest,
+               (NOT {no_plot_sql('e.plot')}) AS has_plot, {placeholder_sql('e.plot')} AS plot_tba, e.playcount, e.nfo_digest,
                e.rating, e.rating_imdb, e.directors, e.user_rating, e.display_season, e.display_episode,
                e.resume_position, e.resume_total, e.mpaa, e.certifications, e.original_title, e.english_title,
                e.path, e.nfo_path, e.nfo_path IS NOT NULL AS has_nfo, e.artwork, e.locked, e.created_at,
@@ -1932,7 +2001,7 @@ _MOVIE_FIELD_SQL = {
     "mpaa": "btrim(COALESCE({a}.mpaa, '')) = ''",
     "certification": "{a}.certifications = '{{}}'::jsonb",
     "tagline": "btrim(COALESCE({a}.tagline, '')) = ''",
-    "plot": "btrim(COALESCE({a}.plot, '')) = ''",
+    "plot": no_plot_sql("{a}.plot"),
     "year": "{a}.year IS NULL",
     "release_date": "btrim(COALESCE({a}.premiered, '')) = ''",
     "rating": "{a}.rating IS NULL",
@@ -1954,7 +2023,7 @@ _SHOW_FIELD_SQL = {
     "original_title": "btrim(COALESCE({a}.original_title, '')) = ''",
     "english_title": "btrim(COALESCE({a}.english_title, '')) = ''",
     "tagline": "btrim(COALESCE({a}.tagline, '')) = ''",
-    "plot": "btrim(COALESCE({a}.plot, '')) = ''",
+    "plot": no_plot_sql("{a}.plot"),
     "aired": "btrim(COALESCE({a}.premiered, '')) = ''",
     "year": "{a}.year IS NULL",
     "rating": "{a}.rating IS NULL",
@@ -1973,7 +2042,7 @@ _SEASON_FIELD_SQL = {
     "title": "btrim(COALESCE({a}.title, '')) = ''",
     "sort_title": "btrim(COALESCE({a}.sort_title, '')) = ''",
     "year": "{a}.year IS NULL",
-    "plot": "btrim(COALESCE({a}.plot, '')) = ''",
+    "plot": no_plot_sql("{a}.plot"),
     "premiered": "btrim(COALESCE({a}.premiered, '')) = ''",
 }
 
@@ -1986,7 +2055,7 @@ _EPISODE_FIELD_SQL = {
     "title": "btrim(COALESCE({a}.title, '')) = ''",
     "original_title": "btrim(COALESCE({a}.original_title, '')) = ''",
     "english_title": "btrim(COALESCE({a}.english_title, '')) = ''",
-    "plot": "btrim(COALESCE({a}.plot, '')) = ''",
+    "plot": no_plot_sql("{a}.plot"),
     "aired": "btrim(COALESCE({a}.aired, '')) = ''",
     "rating": "{a}.rating IS NULL",
     "tags": "cardinality({a}.tags) = 0",
@@ -2090,12 +2159,12 @@ def ids_in(media, roots, scope):
     table = "movies" if media == "movies" else "tv_shows"
     where = ["root = ANY(%s)", "NOT locked", "status IS DISTINCT FROM 'IGNORED'"]
     if scope == "missing" and media == "movies":
-        where.append("(scraped_at IS NULL OR plot IS NULL OR tmdb_id IS NULL OR NOT (artwork ? 'poster'))")
+        where.append(f"(scraped_at IS NULL OR {no_plot_sql('plot')} OR tmdb_id IS NULL OR NOT (artwork ? 'poster'))")
     elif scope == "missing":
         where.append(
-            "(scraped_at IS NULL OR plot IS NULL OR NOT (artwork ? 'poster') "
+            f"(scraped_at IS NULL OR {no_plot_sql('plot')} OR NOT (artwork ? 'poster') "
             "OR EXISTS (SELECT 1 FROM tv_episodes e WHERE e.show_id = tv_shows.id AND NOT e.locked AND e.status IS DISTINCT FROM 'IGNORED' "
-            "AND (e.scraped_at IS NULL OR e.plot IS NULL OR btrim(COALESCE(e.plot, '')) = '' "
+            f"AND (e.scraped_at IS NULL OR {no_plot_sql('e.plot')} "
             "OR e.title IS NULL OR btrim(e.title) = '')) "
             f"OR {_season_without_poster('tv_shows.id')})"
         )
@@ -2108,7 +2177,8 @@ def movie_ids(scope, ids=None):
         rows = db.fetchall("SELECT id FROM movies WHERE id = ANY(%s::uuid[]) AND NOT locked AND status IS DISTINCT FROM 'IGNORED'", (list(ids or []),))
     elif scope == "missing":
         rows = db.fetchall(
-            "SELECT id FROM movies WHERE NOT locked AND status IS DISTINCT FROM 'IGNORED' AND (scraped_at IS NULL OR plot IS NULL OR tmdb_id IS NULL "
+            "SELECT id FROM movies WHERE NOT locked AND status IS DISTINCT FROM 'IGNORED' AND (scraped_at IS NULL OR "
+            f"{no_plot_sql('plot')} OR tmdb_id IS NULL "
             "OR NOT (artwork ? 'poster')) ORDER BY lower(COALESCE(sort_title, title))"
         )
     else:
@@ -2123,9 +2193,9 @@ def show_ids(scope, ids=None):
         rows = db.fetchall(
             f"""
             SELECT s.id FROM tv_shows s WHERE NOT s.locked AND s.status IS DISTINCT FROM 'IGNORED' AND (
-                s.scraped_at IS NULL OR s.plot IS NULL OR NOT (s.artwork ? 'poster')
+                s.scraped_at IS NULL OR {no_plot_sql('s.plot')} OR NOT (s.artwork ? 'poster')
                 OR EXISTS (SELECT 1 FROM tv_episodes e WHERE e.show_id = s.id AND NOT e.locked AND e.status IS DISTINCT FROM 'IGNORED'
-                           AND (e.scraped_at IS NULL OR e.plot IS NULL OR btrim(COALESCE(e.plot, '')) = ''
+                           AND (e.scraped_at IS NULL OR {no_plot_sql('e.plot')}
                                 OR e.title IS NULL OR btrim(e.title) = ''))
                 OR {_season_without_poster('s.id')})
             ORDER BY lower(COALESCE(s.sort_title, s.title))

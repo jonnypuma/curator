@@ -427,6 +427,15 @@ def _fill_from_scan(job, roots):
         ids = store.ids_in(job.media, roots, "all")
     else:
         ids = list(dict.fromkeys([*store.ids_with_gaps(job.media, roots, cfg), *job.changed_ids()]))
+    if job.mode != "deep":
+        # Titles with no id that were never looked up, or lost their ids, are tried again on every scan of their
+        # folder. One that fails gets a scrape error and waits in Needs a match, so it is not asked for again.
+        listed = set(ids)
+        retry = [item for item in store.unmatched_ids(job.media, roots) if item not in listed]
+        if retry:
+            noun = ("show" if job.media == "tv" else "movie") + ("" if len(retry) == 1 else "s")
+            job.log(f"Looking up {len(retry)} {noun} with no match yet")
+            ids = [*ids, *retry]
     scrape.fill_during_scan(job, ids, limited=bool(cfg.get("scan_limited_art")))
 
 

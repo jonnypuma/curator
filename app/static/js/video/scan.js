@@ -100,22 +100,36 @@ async function startVideoScanFromModal() {
     pollVideoScan();
 }
 
-async function openPendingMatches() {
-    const focus = state.videoScanFocus === "tv" ? "tv" : "movies";
+function needsMatchCount(focus) {
+    const media = focus === "tv" ? "tv" : "movies";
+    const needs = Number((state.videoNeedsMatch || {})[media] || 0);
+    return Math.max(needs, Number((state.videoPending || {})[media] || 0));
+}
+
+// Why a movie or show is in the Needs a match window.
+function needsMatchReason(item) {
+    if (item.reason === "held") return "Found by name. Waiting for Apply match";
+    if (item.reason === "failed") return item.error || "No confident match";
+    return "No id. Not looked up yet";
+}
+
+async function openPendingMatches(media) {
+    const focus = media === "tv" || media === "movies" ? media : (state.videoScanFocus === "tv" ? "tv" : "movies");
     const data = await api(`/api/v1/match/pending?media=${focus}`);
     const items = data.items || [];
     if (!items.length) {
-        notify("Nothing is waiting for Apply match.", "info");
+        notify(`Every ${focus === "tv" ? "show" : "movie"} has a match.`, "info");
         return;
     }
-    document.getElementById("pending-match-title").textContent = `Apply match (${items.length})`;
-    document.getElementById("pending-match-list").innerHTML = `<table class="data-table"><thead><tr><th>Title</th><th>Type</th><th>Folder</th><th></th></tr></thead><tbody>${items.map((item) => `<tr data-pending-id="${escapeHtml(item.id)}">
+    document.getElementById("pending-match-list").innerHTML = `<table class="data-table"><thead><tr><th>Title</th><th>Type</th><th>Why</th><th>Folder</th><th></th></tr></thead><tbody>${items.map((item) => `<tr data-match-row="${escapeHtml(item.id)}"${item.reason === "held" ? ` data-pending-id="${escapeHtml(item.id)}"` : ""}>
         <td>${escapeHtml(item.title || "")}${item.year ? ` (${escapeHtml(String(item.year))})` : ""}</td>
         <td>${item.kind === "movie" ? "Movie" : "TV show"}</td>
+        <td>${escapeHtml(needsMatchReason(item))}</td>
         <td class="mono">${escapeHtml(item.path || "")}</td>
         <td class="pending-match-actions"><button type="button" class="btn-ghost" data-action="video-scrape-fix" data-kind="${escapeHtml(item.kind)}" data-id="${escapeHtml(item.id)}">Fix match…</button>
-        <button type="button" class="btn-ghost" data-action="video-pending-match-remove" title="Leave this one out of Apply all. It stays waiting.">Remove</button></td>
+        ${item.reason === "held" ? `<button type="button" class="btn-ghost" data-action="video-pending-match-remove" title="Leave this one out of Apply all. It stays waiting.">Remove</button>` : ""}</td>
     </tr>`).join("")}</tbody></table>`;
+    paintPendingMatchTitle();
     document.getElementById("pending-match-modal").classList.remove("hidden");
 }
 
@@ -123,13 +137,21 @@ function pendingMatchIds() {
     return [...document.querySelectorAll("#pending-match-list tr[data-pending-id]")].map((row) => row.dataset.pendingId);
 }
 
+function paintPendingMatchTitle() {
+    const rows = document.querySelectorAll("#pending-match-list tr[data-match-row]").length;
+    const held = pendingMatchIds().length;
+    document.getElementById("pending-match-title").textContent = rows ? `Needs a match (${rows})` : "Needs a match";
+    const apply = document.querySelector("[data-action='video-apply-match-confirm']");
+    if (apply) {
+        apply.disabled = !held;
+        apply.textContent = held ? `Apply found matches (${held})` : "Apply found matches";
+    }
+}
+
 function removePendingMatchRow(button) {
     const row = button.closest("tr");
     if (row) row.remove();
-    const left = pendingMatchIds().length;
-    document.getElementById("pending-match-title").textContent = left ? `Apply match (${left})` : "Apply match";
-    const apply = document.querySelector("[data-action='video-apply-match-confirm']");
-    if (apply) apply.disabled = !left;
+    paintPendingMatchTitle();
 }
 
 async function applyPendingMatches(ids) {
@@ -195,6 +217,9 @@ function applyVideoScan(scan) {
     const previous = state.videoScan || {};
     if (live.pending_match_movies !== undefined || live.pending_match_tv !== undefined) {
         state.videoPending = { movies: Number(live.pending_match_movies || 0), tv: Number(live.pending_match_tv || 0) };
+    }
+    if (live.needs_match_movies !== undefined || live.needs_match_tv !== undefined) {
+        state.videoNeedsMatch = { movies: Number(live.needs_match_movies || 0), tv: Number(live.needs_match_tv || 0) };
     }
     const log = live.log !== undefined ? live.log : previous.log;
     state.videoScan = { ...live, log };
@@ -528,10 +553,10 @@ function renderVideoScanModal() {
     start.textContent = running ? (state.videoStopping ? "Stopping…" : "Cancel scan") : (queue ? "Queue scan" : "Start scan");
     start.dataset.action = running ? "video-scan-cancel" : "video-scan-start";
     const apply = document.getElementById("video-apply-match");
-    const waiting = Number((state.videoPending || {})[view.focus] || 0);
+    const waiting = needsMatchCount(view.focus);
     if (apply) {
         apply.classList.toggle("hidden", running || waiting < 1 || view.focus === "sets");
-        apply.textContent = waiting === 1 ? "Apply match" : `Apply match (${waiting})`;
+        apply.textContent = `Needs a match (${waiting})`;
     }
     paintScanClock("video-scan-clock", scan);
     armScanClock();
@@ -581,6 +606,13 @@ function showVideoScanResults(scan) {
     if (summary) {
         summary.className = `scan-status ${scan.status === "failed" ? "is-failed" : scan.status === "cancelled" ? "is-stopped" : "is-done"}`;
         summary.textContent = scan.message || (scan.status === "completed" ? "The library index was updated." : "");
+    }
+    const matchButton = document.getElementById("scan-results-match");
+    if (matchButton) {
+        const needs = scan.media === "tv" || scan.media === "movies" ? needsMatchCount(scan.media) : 0;
+        matchButton.classList.toggle("hidden", needs < 1);
+        matchButton.dataset.media = scan.media || "";
+        matchButton.textContent = `Needs a match (${needs})`;
     }
     set("scan-results-lookups-title", `${scan.media === "tv" ? "Files without an episode number" : "Files not placed"} (${counts.unmatched})`);
     fill("scan-results-lookups", unmatched, "None.");

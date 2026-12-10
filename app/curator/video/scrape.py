@@ -2633,7 +2633,8 @@ async def _show_scrape(job, client, found, show_id):
             trailer_keys = ("trailer",) if (chosen is None and _wants(job, "trailer", "season")) or (chosen is not None and "trailer" in chosen) else ()
             locked = set(season.get("locked_fields") or [])
             meta = {key: info[key] for key in story_keys + trailer_keys
-                    if key not in locked and info.get(key) and (job.policy == "overwrite" or not season.get(key))}
+                    if key not in locked and not merge.blank(key, info.get(key))
+                    and (job.policy == "overwrite" or merge.blank(key, season.get(key)))}
             premiered = meta.get("premiered") or season.get("premiered") or ""
             want_year = "year" not in locked and (chosen is None or "year" in chosen)
             if want_year and premiered and str(premiered)[:4].isdigit() and (job.policy == "overwrite" or not season.get("year")):

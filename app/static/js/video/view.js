@@ -1375,7 +1375,7 @@ function onVideoAction(name, action, event) {
     if (name === "video-trailer-popout-close") return closeTrailerPopout();
     if (name === "video-status") return runAction(() => setVideoStatus(action), "Saving…");
     if (name === "video-scan-start") return runAction(startVideoScanFromModal);
-    if (name === "video-apply-match") return runAction(openPendingMatches, "Loading…");
+    if (name === "video-apply-match") return runAction(() => openPendingMatches(action.dataset.media), "Loading…");
     if (name === "video-apply-match-confirm") {
         const ids = pendingMatchIds();
         document.getElementById("pending-match-modal").classList.add("hidden");

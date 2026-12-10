@@ -278,11 +278,17 @@ def release_lock():
 
 
 def list_work():
+    """Every running or queued job, then the newest finished ones (20 rows in all at least).
+
+    Running jobs are always in the list: a long job (a lyrics download for the whole library) must not drop out of
+    the Jobs panel when twenty short ones (Kodi library scans) start after it."""
     return db.fetchall(
         """
-        SELECT * FROM work_jobs
+        (SELECT * FROM work_jobs WHERE status IN ('running', 'queued'))
+        UNION ALL
+        (SELECT * FROM work_jobs WHERE status NOT IN ('running', 'queued')
+         ORDER BY started_at DESC NULLS LAST LIMIT 20)
         ORDER BY started_at DESC NULLS LAST
-        LIMIT 20
         """
     )
 

@@ -1011,6 +1011,8 @@ function showScanResults(scan) {
     const modal = document.getElementById("scan-results-modal");
     if (!modal || !scan) return;
     const lists = scanIssueLists(scan);
+    const matchButton = document.getElementById("scan-results-match");
+    if (matchButton) matchButton.classList.add("hidden");          // movies and shows only
     const title = document.getElementById("scan-results-title");
     const summary = document.getElementById("scan-results-summary");
     const lookupTitle = document.getElementById("scan-results-lookups-title");

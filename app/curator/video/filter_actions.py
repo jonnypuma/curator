@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 
 from curator.video import saved_filters
+from curator.video.store import placeholder_sql
 from resonance import db
 from resonance.errors import AppError
 
@@ -31,6 +32,11 @@ ACTION_RIBBONS = {
     "noposter": "NOT (COALESCE({a}.artwork, '{{}}'::jsonb) ? 'poster')",
     "notrailer": "(COALESCE({a}.trailer, '') = '' AND {a}.has_local_trailer IS NOT TRUE)",
     "ignored": "{a}.status = 'IGNORED'",
+    "plot_tba": placeholder_sql("{a}.plot"),
+}
+# The same ribbon in TV also matches a show with an episode whose plot is a placeholder.
+TV_RIBBONS = {
+    "plot_tba": f"({placeholder_sql('s.plot')} OR (e.id IS NOT NULL AND NOT e.missing AND {placeholder_sql('e.plot')}))",
 }
 MOVIE_RIBBONS = {
     "upgrade": "m.upgrade_source_id IS NOT NULL",
@@ -60,7 +66,9 @@ def clauses(payload, media):
         if key in saved_filters.RIBBONS or key in saved_filters.OWN_RIBBONS:
             continue                      # already in the scan's clauses
         sql = ACTION_RIBBONS.get(key)
-        if sql:
+        if media != "movies" and key in TV_RIBBONS:
+            parts.append(TV_RIBBONS[key])
+        elif sql:
             parts.append(sql.format(a=alias))
         elif media == "movies" and key in MOVIE_RIBBONS:
             parts.append(MOVIE_RIBBONS[key])

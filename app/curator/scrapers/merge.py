@@ -1,12 +1,34 @@
 """Combine scraper results in chain order, then decide what reaches the database under the overwrite policy."""
 from __future__ import annotations
 
+import re
+
 UNION = {"ids", "ratings", "season_names", "certifications"}
 SKIP = {"source", "art", "seasons", "episodes", "set", "mpaa_fallback", "awards"}
 
 
+# Text a source puts in a field it has nothing for yet ("TBA", "To be announced", "No overview found."). It counts as
+# blank, so a later scrape with a real plot replaces it. The same pattern runs in SQL (store.placeholder_sql).
+PLACEHOLDER_FIELDS = {"plot", "outline", "tagline"}
+PLACEHOLDER_PATTERN = (
+    r"^\s*(tba|tbd|tbc|n/?a|to be (announced|determined|confirmed)|coming soon|unknown|plot unknown"
+    r"|no (overview|plot|synopsis|description|summary)( (available|found|yet))?( yet)?|-+|\.+|\?+)[\s.!]*$"
+)
+_PLACEHOLDER = re.compile(PLACEHOLDER_PATTERN, re.IGNORECASE)
+
+
+def placeholder(value):
+    """True for a stand-in such as "TBA" or "To be determined." in place of a real text."""
+    return isinstance(value, str) and bool(_PLACEHOLDER.match(value))
+
+
 def empty(value):
     return value is None or value == "" or value == [] or value == {}
+
+
+def blank(field, value):
+    """Empty, or a placeholder text in a plot, outline or tagline."""
+    return empty(value) or (field in PLACEHOLDER_FIELDS and placeholder(value))
 
 
 def unique_names(value):
@@ -43,7 +65,7 @@ def combine(results):
                 for name, item in (value or {}).items():
                     if not empty(item):
                         bucket.setdefault(name, item)
-            elif empty(merged.get(key)) and not empty(value):
+            elif blank(key, merged.get(key)) and not blank(key, value):
                 merged[key] = unique_names(value) if key == "studios" else value
         if result.get("set") and not merged.get("set"):
             merged["set"] = result["set"]
@@ -60,7 +82,7 @@ def combine(results):
                     for name, item in value.items():
                         if not empty(item):
                             bucket.setdefault(name, item)
-                elif empty(target.get(key)) and not empty(value):
+                elif blank(key, target.get(key)) and not blank(key, value):
                     target[key] = value
     if empty(merged.get("mpaa")) and merged.get("mpaa_fallback"):
         merged["mpaa"] = merged["mpaa_fallback"]
@@ -81,14 +103,15 @@ def default_rating(ratings, preferred):
 
 def updates(current, scraped, fields, policy, locked_fields=()):
     """Column values to write. overwrite replaces anything the scrape has; merge and missing only fill blanks.
-    ids and ratings are always unioned, with fresh values replacing old ones under overwrite."""
+    ids and ratings are always unioned, with fresh values replacing old ones under overwrite. A placeholder plot
+    ("TBA") counts as blank: it never replaces anything, and a real plot replaces it under every policy."""
     locked = set(locked_fields or ())
     out = {}
     for field in fields:
         if field in locked or field not in scraped:
             continue
         new = unique_names(scraped[field]) if field == "studios" else scraped[field]
-        if empty(new):
+        if blank(field, new):
             continue
         old = current.get(field)
         if field in UNION:
@@ -99,7 +122,7 @@ def updates(current, scraped, fields, policy, locked_fields=()):
             if combined != (old or {}):
                 out[field] = combined
             continue
-        if policy == "overwrite" or empty(old):
+        if policy == "overwrite" or blank(field, old):
             if new != old:
                 out[field] = new
     return out
