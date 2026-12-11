@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.9.8 — 2026-12-11 — A show found by Latest added opens, and the .nfo window names its item
+
+- **Latest added on TV Shows.** A show matched because one of its episodes arrived in the last 30 days, but its season did not when the season itself was older, so the show could not be opened: it had no row under it. A season is now dated by its newest episode on disk, as the show already was, so the season and the new episodes show under the show. The Added column of a season shows that date too.
+- **The .nfo window says what it is about.** Its header named only the file (movie.nfo, album.nfo). It now starts with the item: Movie: Monday (2021), TV show, Season, Episode with its code and name, Movie set, Artist, or Album with its artist, then the file name.
+
 ## v4.9.7 — 2026-12-11 — Deleting a version no longer makes the other one New again
 
 - **The version that remains keeps its entry.** In a folder with two versions of a movie, each version is stored by its file; once one is deleted, the folder holds one movie and is stored by the folder. The next scan of that folder did not see that the remaining file was the same movie, so it removed the movie and added it again as New, with its Processed status gone. A scan now finds the movie by its video file and moves it to the new key, keeping its status, match and everything else. The same holds the other way, when a second version arrives in a movie's own folder.

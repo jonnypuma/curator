@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query
 
 from curator.routes.music_http import JsonBody, body_dict, cleaned, run
-from resonance import backup, library, profile
+from resonance import backup, db, library, profile
 
 from curator.routes.fast_json import json_reply
 
@@ -217,7 +217,9 @@ async def get_artist(artist_id: str):
 async def artist_nfo(artist_id: str):
     def work():
         library.require_uuid(artist_id)
-        return cleaned(library.read_artist_nfo(artist_id))
+        data = library.read_artist_nfo(artist_id)
+        row = db.fetchone("SELECT name FROM artists WHERE id = %s", (artist_id,)) or {}
+        return cleaned({**data, "label": f"Artist: {row.get('name') or ''}".strip()})
 
     return await run(work)
 
@@ -338,7 +340,13 @@ async def write_album_nfo_route(album_id: str):
 async def album_nfo(album_id: str):
     def work():
         library.require_uuid(album_id)
-        return cleaned(library.read_album_nfo(album_id))
+        data = library.read_album_nfo(album_id)
+        row = db.fetchone(
+            "SELECT al.title, ar.name FROM albums al LEFT JOIN artists ar ON ar.id = al.artist_id WHERE al.id = %s",
+            (album_id,),
+        ) or {}
+        name = " — ".join(part for part in (row.get("name"), row.get("title")) if part)
+        return cleaned({**data, "label": f"Album: {name}" if name else ""})
 
     return await run(work)
 

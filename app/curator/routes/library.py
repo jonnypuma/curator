@@ -388,7 +388,33 @@ def nfo_text(kind: str, item_id: str):
     if kind == "show":
         diff = {**diff, "changes": list(diff.get("changes") or []) + _family_nfo_changes(row["id"])}
     stale = file_stale or bool(diff.get("changes"))
-    return {"name": os.path.basename(real), "text": text, "stale": stale, "file_stale": file_stale, "diff": diff}
+    return {"name": os.path.basename(real), "label": _nfo_label(kind, row), "text": text, "stale": stale,
+            "file_stale": file_stale, "diff": diff}
+
+
+def _titled(title, year):
+    title = str(title or "").strip()
+    return f"{title} ({year})" if title and year else title
+
+
+def _nfo_label(kind, row):
+    """What the .nfo window is about, for its header: Movie: Alien (1979), Episode: Show S01E02 Name and so on."""
+    from resonance import db
+
+    if kind == "movie":
+        return "Movie: " + _titled(row.get("title"), row.get("year"))
+    if kind == "set":
+        return "Movie set: " + str(row.get("name") or row.get("title") or "")
+    if kind == "show":
+        return "TV show: " + _titled(row.get("title"), row.get("year"))
+    show = db.fetchone("SELECT title, year FROM tv_shows WHERE id = %s", (row.get("show_id"),)) or {}
+    name = _titled(show.get("title"), show.get("year"))
+    if kind == "season":
+        number = row.get("season_number")
+        return f"Season: {name} " + ("Specials" if number == 0 else f"Season {number}")
+    code = f"S{int(row.get('season_number') or 0):02d}E{int(row.get('episode_number') or 0):02d}"
+    episode = str(row.get("title") or "").strip()
+    return f"Episode: {name} {code}" + (f" {episode}" if episode else "")
 
 
 class KeepNfoBody(BaseModel):

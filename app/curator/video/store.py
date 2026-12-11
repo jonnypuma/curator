@@ -1619,6 +1619,25 @@ def changes(media, since):
     raise AppError("Unknown library", 400)
 
 
+def _season_last_added(seasons, episodes):
+    """A season's newest episode on disk dates it, as last_added does for the show, so Latest added and the Added
+    column keep a season that got a new episode even though the season itself is older."""
+    newest = {}
+    for episode in episodes or []:
+        stamp = episode.get("created_at")
+        if episode.get("missing") or not stamp:
+            continue
+        key = str(episode.get("season_id") or "")
+        if key and (key not in newest or str(stamp) > str(newest[key])):
+            newest[key] = stamp
+    for season in seasons or []:
+        own = season.get("created_at")
+        latest = newest.get(str(season.get("id") or ""))
+        candidates = [value for value in (own, latest) if value]
+        if candidates:
+            season["last_added"] = max(candidates, key=str)
+
+
 def show_ids_by_path(paths):
     rows = db.fetchall(
         "SELECT id::text AS id FROM tv_shows WHERE path = ANY(%s)",
@@ -1699,6 +1718,7 @@ def show_detail(show_id):
     for episode in show["episodes"]:
         episode.pop("plot", None)
         episode.pop("nfo_digest", None)
+    _season_last_added(show["seasons"], show["episodes"])
     for season in show["seasons"]:
         _bind_season_nfo(show, season, show["episodes"])
         _annotate_display(season)

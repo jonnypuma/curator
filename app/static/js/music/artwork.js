@@ -769,7 +769,8 @@ async function showNfo(subject) {
 
 function openNfoModal(data, source) {
     state.nfoModal = source || null;
-    document.getElementById("nfo-title").textContent = data.name || "nfo";
+    // The item the file belongs to first (Movie: Alien (1979), Album: Artist — Album), then the file name.
+    document.getElementById("nfo-title").textContent = [data.label, data.name].filter(Boolean).join(" · ") || "nfo";
     document.getElementById("nfo-body").textContent = data.text || "";
     paintNfoChanges(data.diff, data.stale, data.name);
     document.getElementById("nfo-modal").classList.remove("hidden");
