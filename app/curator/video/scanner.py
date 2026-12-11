@@ -265,7 +265,7 @@ def _begin(media, mode, roots, force=False, reset_cancel=True, interrupt=False, 
             "timings": "",
             "result": {"added": 0, "updated": 0, "unchanged": 0, "removed": 0, "probed": 0, "probe_failed": 0,
                        "failures": [], "unmatched": [], "empty": [], "failure_count": 0, "unmatched_count": 0,
-                       "empty_count": 0},
+                       "empty_count": 0, "no_match": [], "no_match_count": 0},
         })
         if media in _media_states:
             _media_states[media] = copy.deepcopy(_state)
@@ -642,6 +642,12 @@ class _Job:
         with _lock:
             self._note("unmatched_count", "unmatched", path)
 
+    def no_match(self, line):
+        """A title the scan covered that still has no confirmed match (listed in the results window)."""
+        self.log(f"  {line}")
+        with _lock:
+            self._note("no_match_count", "no_match", line)
+
     def note_empty(self, path):
         self.log(f"Empty folder: {path}")
         with _lock:
@@ -836,6 +842,11 @@ def _execute_scan(media, mode, roots, targets=None, season_id=None, episode_id=N
         if not job.cancelled:
             with job.timed("Artwork notes"):
                 _log_saved_artwork(job, roots, targets, season_id, episode_id)
+        if not job.cancelled and limited and _state.get("origin") != "webhook":
+            # A scan of chosen folders, a season or an episode looks up what it read. An import (webhook) does not:
+            # it runs its own scrape of the same items right after.
+            with job.timed("Metadata and artwork"):
+                _fill_from_scan(job, roots, scope_ids(media, targets, season_id, episode_id))
         if not job.cancelled and not limited:
             with job.timed("Metadata, artwork and trailers"):
                 _fill_and_trailers(job, roots)
@@ -982,6 +993,10 @@ def _summary(media, result):
         parts.append(f"{result['probe_failed']} probes failed")
     if result.get("unmatched_count"):
         parts.append(f"{result['unmatched_count']} files without an episode number")
+    if result.get("no_match_count"):
+        count = int(result["no_match_count"])
+        noun = ("movie" if media == "movies" else "show") + ("" if count == 1 else "s")
+        parts.append(f"{count} {noun} with no match")
     if result.get("empty_count"):
         parts.append(f"{result['empty_count']} empty folders")
     if result.get("scraped"):
@@ -1086,6 +1101,7 @@ from curator.video.scan_stages import (  # noqa: E402,F401  kept in scan_stages.
     COPIES_SEED_LIMIT,
     _fill_and_trailers,
     _fill_from_scan,
+    scope_ids,
     _generate_missing_ep_thumbs,
     _log_saved_artwork,
     _nfos_from_scan,

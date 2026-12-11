@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.9.6 — 2026-12-10 — A scan of chosen folders looks up its movies and shows, and lists what has no match
+
+- **A scan of chosen folders now looks up what it read.** Scanning one movie or show folder (or several), one season or one episode read the files and the .nfo but skipped the metadata and artwork lookup entirely, even as a deep scan, so a title with no match or missing artwork stayed that way. Such a scan now looks up, inside the folders it read, what a library scan would: every title on a deep scan, the added and changed ones and those with no match yet on the others, and the titles with gaps on a full scan. Imports from Radarr and Sonarr are left as they are, since they run their own lookup right after.
+- **No match found, after every scan.** When a movie or TV scan ends, the results window lists under No match found every movie or show the scan covered that still has no confirmed match, with the reason (no confident match, found by name and waiting for Apply match, or not looked up). The list is in the scan log too, the summary line counts them, and Needs a match opens them for Fix match.
+
 ## v4.9.5 — 2026-12-10 — Plots of TBA are replaced and can be filtered
 
 - **A plot of TBA counts as empty.** Some sources put *TBA*, *TBD*, *To be announced*, *No overview found* or *N/A* in the plot of a movie or episode they have nothing on yet, and once stored it stayed: a scrape that only fills empty fields saw a plot and left it. Such a plot (and outline and tagline) is now treated as empty everywhere. The next scrape replaces it with a real plot from whichever source has one, whatever the overwrite setting; a placeholder from one source no longer wins over a real plot from the next, and never replaces a real plot. A full scan with Plot among its fields, Scrape what is missing and Missing metadata pick these items up.

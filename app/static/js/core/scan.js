@@ -1013,6 +1013,10 @@ function showScanResults(scan) {
     const lists = scanIssueLists(scan);
     const matchButton = document.getElementById("scan-results-match");
     if (matchButton) matchButton.classList.add("hidden");          // movies and shows only
+    ["scan-results-nomatch-title", "scan-results-nomatch"].forEach((id) => {
+        const node = document.getElementById(id);
+        if (node) node.classList.add("hidden");
+    });
     const title = document.getElementById("scan-results-title");
     const summary = document.getElementById("scan-results-summary");
     const lookupTitle = document.getElementById("scan-results-lookups-title");
@@ -1521,6 +1525,8 @@ async function copyScanResults() {
     };
     const parts = [
         text("scan-results-summary"),
+        document.getElementById("scan-results-nomatch") && !document.getElementById("scan-results-nomatch").classList.contains("hidden")
+            ? block("scan-results-nomatch-title", "scan-results-nomatch") : "",
         block("scan-results-lookups-title", "scan-results-lookups"),
         block("scan-results-failures-title", "scan-results-failures"),
         block("scan-results-empty-title", "scan-results-empty"),

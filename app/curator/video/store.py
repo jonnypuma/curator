@@ -457,18 +457,53 @@ def unmatched_ids(media, roots):
     return [str(row["id"]) for row in rows]
 
 
-def needs_match_items():
+def ids_under(media, folders):
+    """Movies (by their folder) or shows (by their path) at or inside these folders, that a lookup may change."""
+    folders = [str(item) for item in (folders or []) if item]
+    if not folders:
+        return []
+    table = "movies" if media == "movies" else "tv_shows"
+    column = "COALESCE(folder, path)" if table == "movies" else "path"
+    clauses, params = [], []
+    for folder in folders:
+        clauses.append(f"({column} = %s OR {column} LIKE %s)")
+        params.extend([folder, like_prefix(folder)])
+    rows = db.fetchall(
+        f"SELECT id::text AS id FROM {table} WHERE {_IN_LIBRARY_SQL} AND ({' OR '.join(clauses)})",
+        tuple(params),
+    )
+    return [row["id"] for row in rows]
+
+
+def episode_show_id(episode_id):
+    row = db.fetchone("SELECT show_id::text AS show_id FROM tv_episodes WHERE id = %s", (episode_id,))
+    return row["show_id"] if row else None
+
+
+def needs_match_items(media=None, roots=None, ids=None):
     """Every movie and show that needs a person to confirm or pick its match, with the reason.
 
     held: a scan found it by name and holds it for Apply match. failed: the lookup found no confident match.
-    none: it has no id and has not been looked up since."""
+    none: it has no id and has not been looked up since. media, roots (library folders) and ids narrow the list
+    to what one scan covered."""
     items = []
     for table, kind in (("movies", "movie"), ("tv_shows", "show")):
+        if media and table != ("movies" if media == "movies" else "tv_shows"):
+            continue
         folder = "COALESCE(folder, path)" if table == "movies" else "path"
+        where, params = [], []
+        if roots is not None:
+            where.append("root = ANY(%s)")
+            params.append(list(roots))
+        if ids is not None:
+            where.append("id = ANY(%s::uuid[])")
+            params.append(list(ids))
+        narrow = "".join(f" AND {clause}" for clause in where)
         rows = db.fetchall(
             f"SELECT id::text AS id, title, year, {folder} AS path, scrape_error, pending_match IS NOT NULL AS held "
-            f"FROM {table} WHERE pending_match IS NOT NULL OR ({_IN_LIBRARY_SQL} AND {_NO_ID_SQL[table]}) "
-            "ORDER BY sort_title NULLS LAST, title"
+            f"FROM {table} WHERE (pending_match IS NOT NULL OR ({_IN_LIBRARY_SQL} AND {_NO_ID_SQL[table]})){narrow} "
+            "ORDER BY sort_title NULLS LAST, title",
+            tuple(params),
         )
         for row in rows:
             reason = "held" if row.get("held") else ("failed" if row.get("scrape_error") else "none")

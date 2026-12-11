@@ -413,30 +413,79 @@ def _fill_and_trailers(job, roots):
         _themes_from_scan(job, roots)
 
 
-def _fill_from_scan(job, roots):
-    """Same idea as the music scan: local files first, then missing metadata and artwork."""
+def scope_ids(media, targets=None, season_id=None, episode_id=None):
+    """The movies or shows a scan of chosen folders, one season or one episode read. None for a library scan."""
+    if episode_id:
+        show = store.episode_show_id(episode_id)
+        return [show] if show else []
+    if season_id:
+        return _shows_just_scanned(None, season_id)[0]
+    if targets:
+        return store.ids_under(media, targets)
+    return None
+
+
+def _fill_from_scan(job, roots, scope=None):
+    """Same idea as the music scan: local files first, then missing metadata and artwork.
+
+    scope is the movies or shows a scan of chosen folders, a season or an episode read; the lookup stays inside
+    them. None is a scan of whole library folders. A deep scan looks up everything it read; the others look up
+    what was added or changed, what has a gap (full scan) and every title with no match yet."""
     from curator.video import config, scrape
 
     cfg = config.current()
     if not cfg.get("scan_fill_missing", True):
         job.log("Metadata and artwork during a scan are off in Settings")
+        _report_no_match(job, roots, scope)
         return
+    inside = set(scope) if scope is not None else None
     if job.mode == "incremental":
         ids = job.changed_ids()
     elif job.mode == "deep":
-        ids = store.ids_in(job.media, roots, "all")
+        ids = list(scope) if scope is not None else store.ids_in(job.media, roots, "all")
     else:
         ids = list(dict.fromkeys([*store.ids_with_gaps(job.media, roots, cfg), *job.changed_ids()]))
+    if inside is not None:
+        ids = [item for item in ids if item in inside]
     if job.mode != "deep":
         # Titles with no id that were never looked up, or lost their ids, are tried again on every scan of their
         # folder. One that fails gets a scrape error and waits in Needs a match, so it is not asked for again.
         listed = set(ids)
-        retry = [item for item in store.unmatched_ids(job.media, roots) if item not in listed]
+        retry = [item for item in store.unmatched_ids(job.media, roots)
+                 if item not in listed and (inside is None or item in inside)]
         if retry:
             noun = ("show" if job.media == "tv" else "movie") + ("" if len(retry) == 1 else "s")
             job.log(f"Looking up {len(retry)} {noun} with no match yet")
             ids = [*ids, *retry]
     scrape.fill_during_scan(job, ids, limited=bool(cfg.get("scan_limited_art")))
+    if not job.cancelled:
+        _report_no_match(job, roots, scope)
+
+
+_REASONS = {
+    "held": "found by name, waiting for Apply match",
+    "failed": "no confident match",
+    "none": "no id, not looked up",
+}
+
+
+def _report_no_match(job, roots, scope=None):
+    """List the titles this scan covered that still have no confirmed match, for the results window and the log."""
+    try:
+        items = store.needs_match_items(job.media, roots=roots, ids=scope)
+    except Exception as exc:
+        job.log(f"Could not list the titles with no match: {exc}")
+        return
+    if not items:
+        return
+    noun = ("show" if job.media == "tv" else "movie") + ("" if len(items) == 1 else "s")
+    job.log(f"No match for {len(items)} {noun}. Match them in Needs a match (Scan window or the scan results):")
+    for item in items:
+        name = f"{item.get('title') or item.get('path')}" + (f" ({item['year']})" if item.get("year") else "")
+        why = _REASONS.get(item.get("reason"), "")
+        if item.get("error") and item.get("reason") == "failed":
+            why = item["error"]
+        job.no_match(f"{name}: {why}" if why else name)
 
 
 def _trailers_from_scan(job, roots, alongside=False):

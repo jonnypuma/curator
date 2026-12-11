@@ -589,7 +589,9 @@ function showVideoScanResults(scan) {
     const unmatched = Array.isArray(result.unmatched) ? result.unmatched : [];
     const failures = (Array.isArray(result.failures) ? result.failures : []).map((item) => (item && typeof item === "object" ? `${item.path}: ${item.error}` : String(item)));
     const empty = Array.isArray(result.empty) ? result.empty : [];
+    const noMatch = Array.isArray(result.no_match) ? result.no_match : [];
     const counts = {
+        noMatch: Number.isInteger(result.no_match_count) ? result.no_match_count : noMatch.length,
         unmatched: Number.isInteger(result.unmatched_count) ? result.unmatched_count : unmatched.length,
         failures: Number.isInteger(result.failure_count) ? result.failure_count : failures.length,
         empty: Number.isInteger(result.empty_count) ? result.empty_count : empty.length,
@@ -614,13 +616,21 @@ function showVideoScanResults(scan) {
         matchButton.dataset.media = scan.media || "";
         matchButton.textContent = `Needs a match (${needs})`;
     }
+    // Titles this scan covered that still have no confirmed match: Needs a match opens them for Fix match.
+    const noun = scan.media === "tv" ? "shows" : "movies";
+    set("scan-results-nomatch-title", `No match found (${counts.noMatch} ${counts.noMatch === 1 ? noun.slice(0, -1) : noun})`);
+    fill("scan-results-nomatch", noMatch, "None.");
+    ["scan-results-nomatch-title", "scan-results-nomatch"].forEach((id) => {
+        const node = document.getElementById(id);
+        if (node) node.classList.toggle("hidden", counts.noMatch < 1);
+    });
     set("scan-results-lookups-title", `${scan.media === "tv" ? "Files without an episode number" : "Files not placed"} (${counts.unmatched})`);
     fill("scan-results-lookups", unmatched, "None.");
     set("scan-results-failures-title", `Failures (${counts.failures})`);
     fill("scan-results-failures", failures, "No failures.");
     set("scan-results-empty-title", `Empty folders (${counts.empty})`);
     fill("scan-results-empty", empty, "No empty folders.");
-    const clipped = counts.unmatched > unmatched.length || counts.failures > failures.length || counts.empty > empty.length;
+    const clipped = counts.noMatch > noMatch.length || counts.unmatched > unmatched.length || counts.failures > failures.length || counts.empty > empty.length;
     set("scan-results-note", clipped
         ? "The window shows the first part of each list. The scan log has the rest."
         : "These lines are kept in the scan log.");
