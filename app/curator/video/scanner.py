@@ -2145,11 +2145,21 @@ def _other_videos(folder, own_files):
     return found
 
 
-def _previous_movie(unit, known_movies):
+def _previous_movie(unit, known_movies, known_files=None):
     direct = known_movies.get(unit["path"])
     if direct:
         return direct
     folder = os.path.normcase(os.path.normpath(unit["folder"]))
+    # The same video file stored under another key. A folder that held two versions keys each movie by its file;
+    # once one is deleted the folder holds one movie, keyed by the folder (and the reverse when a second version
+    # arrives). The movie keeps its row, status and match instead of being removed and added as new.
+    file_ids = {str((known_files or {}).get(path, {}).get("id") or "") for path in unit.get("files") or []} - {""}
+    if file_ids:
+        same = [row for row in known_movies.values()
+                if row.get("file_id") and str(row["file_id"]) in file_ids
+                and os.path.normcase(os.path.normpath(row.get("folder") or os.path.dirname(row.get("path") or ""))) == folder]
+        if len(same) == 1:
+            return same[0]
     gone = []
     for row in known_movies.values():
         row_folder = row.get("folder") or os.path.dirname(row.get("path") or "")
@@ -2212,7 +2222,7 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
         head = naming.stack_head(main)
         if head:
             art_stem = head
-    previous = _previous_movie(unit, known_movies)
+    previous = _previous_movie(unit, known_movies, known_files)
     if previous:
         with job.timed("Waiting for other work on the movie"):
             hold(previous["id"])
@@ -2230,7 +2240,7 @@ def _process_movie_held(job, unit, known_files, known_movies, listings, hold):
             listings.pop(folder, None)
             if moved:
                 job.log(f"Renamed {len(moved)} artwork file{'s' if len(moved) != 1 else ''} for {os.path.basename(main or folder)}")
-    if replaced and previous and previous.get("path") and previous["path"] != unit["path"]:
+    if previous and previous.get("path") and previous["path"] != unit["path"]:
         store.retarget_movie(previous["id"], unit["path"], folder)
         known_movies.pop(previous["path"], None)
         previous = dict(previous)

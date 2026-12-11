@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.9.7 — 2026-12-11 — Deleting a version no longer makes the other one New again
+
+- **The version that remains keeps its entry.** In a folder with two versions of a movie, each version is stored by its file; once one is deleted, the folder holds one movie and is stored by the folder. The next scan of that folder did not see that the remaining file was the same movie, so it removed the movie and added it again as New, with its Processed status gone. A scan now finds the movie by its video file and moves it to the new key, keeping its status, match and everything else. The same holds the other way, when a second version arrives in a movie's own folder.
+- **Radarr's report of a file Curator deleted is only noted.** After a version or duplicate is deleted, Curator asks Radarr or Sonarr to rescan so it follows the file that remains, and it answers with a delete webhook for the file Curator removed. Curator now remembers the files it deleted (for an hour) and notes that webhook in the Queue as "Curator deleted this file itself; no scan needed" instead of scanning the folder again.
+
 ## v4.9.6 — 2026-12-10 — A scan of chosen folders looks up its movies and shows, and lists what has no match
 
 - **A scan of chosen folders now looks up what it read.** Scanning one movie or show folder (or several), one season or one episode read the files and the .nfo but skipped the metadata and artwork lookup entirely, even as a deep scan, so a title with no match or missing artwork stayed that way. Such a scan now looks up, inside the folders it read, what a library scan would: every title on a deep scan, the added and changed ones and those with no match yet on the others, and the titles with gaps on a full scan. Imports from Radarr and Sonarr are left as they are, since they run their own lookup right after.

@@ -86,6 +86,12 @@ def _stored_payload(payload):
     return Json(payload if isinstance(payload, (dict, list)) else str(payload))
 
 
+def _deleted_by_curator(files):
+    from resonance import trash
+
+    return trash.discarded_recently(files)
+
+
 def _accept(payload):
     auto, _ = automation.current()
     from curator.video import store
@@ -121,6 +127,11 @@ def _accept(payload):
         return {"status": "ignored", "reason": "The webhook queue is turned off under Settings > Automation"}
     queued, errors = [], []
     for item in parsed["items"]:
+        if item.get("removed") and item.get("files") and _deleted_by_curator(item["files"]):
+            # Curator deleted the file (a version, a duplicate) and asked Radarr or Sonarr to rescan; this is their
+            # report of it. Curator already took it out of the library, so a scan would only read the folder again.
+            _event(source, event, item["title"], item["path"], "noted", "Curator deleted this file itself; no scan needed")
+            continue
         resolved, error = resolve(item, auto)
         if error:
             errors.append(error)

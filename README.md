@@ -748,7 +748,7 @@ Every compare window (albums, movies, episodes, music videos, and show and artis
 
 Two artist folders are the same artist when they share a MusicBrainz artist id, or have the same name ignoring capitals and punctuation. Both get a Duplicate pill; clicking it compares the folders (albums, tracks, size) with **Merge…** (the usual artist merge) and **Not duplicates** (with Undo).
 
-Deleting a copy that Radarr, Sonarr, or Lidarr is tracking asks that app to rescan when another copy of the title is still in the library, so the app can follow the file that remains. The duplicate and upgrade windows open from the database alone, reading only the copies of that item, and the Radarr, Sonarr or Lidarr line under each copy is filled in a moment later.
+Deleting a copy that Radarr, Sonarr, or Lidarr is tracking asks that app to rescan when another copy of the title is still in the library, so the app can follow the file that remains. That app then reports the deleted file with a delete webhook; Curator knows it deleted that file itself (for an hour after the delete) and only notes the webhook in the Queue instead of scanning the folder again. The copy that remains keeps its entry, status and match: a scan recognises it by its video file even when its folder now holds only that one movie. The duplicate and upgrade windows open from the database alone, reading only the copies of that item, and the Radarr, Sonarr or Lidarr line under each copy is filled in a moment later.
 
 Deleting music from disk, like a movie or episode, asks Kodi and the other players to clean afterwards, and leaves an album alone while a batch or lookup job is writing it.
 

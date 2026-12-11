@@ -23,6 +23,40 @@ DEFAULT_DAYS = 30
 # .nomedia (Kodi and Jellyfin), .plexignore (Plex), .ignore (Jellyfin and Emby) so no player lists the bin.
 _MARKERS = {".nomedia": "", ".ignore": "", ".plexignore": "*\n"}
 _lock = threading.Lock()
+# Paths Curator deleted itself, with when. Radarr and Sonarr report such a file as deleted when they next look at the
+# folder (Curator asks them to rescan after a delete); that webhook needs no scan (ingest).
+RECENT_SECONDS = 3600
+_recent = {}
+_recent_lock = threading.Lock()
+
+
+def _key(path):
+    return os.path.normcase(os.path.normpath(str(path or ""))).rstrip("\\/")
+
+
+def _remember(path):
+    import time
+
+    now = time.monotonic()
+    with _recent_lock:
+        for old in [key for key, at in _recent.items() if now - at > RECENT_SECONDS]:
+            _recent.pop(old, None)
+        _recent[_key(path)] = now
+
+
+def discarded_recently(paths):
+    """True when Curator deleted every one of these paths (or a folder holding it) in the last hour."""
+    import time
+
+    keys = [_key(path) for path in paths or [] if path]
+    if not keys:
+        return False
+    now = time.monotonic()
+    with _recent_lock:
+        fresh = {key for key, at in _recent.items() if now - at <= RECENT_SECONDS}
+    def covered(key):
+        return any(key == done or key.startswith(done + "/") or key.startswith(done + "\\") for done in fresh)
+    return all(covered(key) for key in keys)
 
 
 def settings():
@@ -143,6 +177,7 @@ def discard(path, label="", kind="", reason=""):
     """
     if not path or not os.path.lexists(path):
         return ""
+    _remember(path)
     on, _days = settings()
     root = root_for(path) if on else ""
     if not on or not root:
