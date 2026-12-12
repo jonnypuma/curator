@@ -31,6 +31,27 @@ def blank(field, value):
     return empty(value) or (field in PLACEHOLDER_FIELDS and placeholder(value))
 
 
+# "Season 2", "Series 02", "Sesong 2": what a source, or Curator's own season.nfo, says when a season has no name.
+_SEASON_WORDS = "season|series|sesong|säsong|sæson|staffel|saison|temporada|stagione|seizoen"
+_NUMBERED_SEASON = re.compile(rf"^(?:{_SEASON_WORDS})\s*0*(\d+)$", re.IGNORECASE)
+
+
+def generic_season(number, title):
+    """True for a season title that only repeats its number ("Season 2", "Specials" for season 0)."""
+    text = str(title or "").strip()
+    match = _NUMBERED_SEASON.match(text)
+    if match:
+        return str(number) == match.group(1)
+    return str(number) == "0" and text.lower() == "specials"
+
+
+def better_season_title(number, old, new):
+    """True when new should take the place of old without being asked to overwrite: old is blank or only a number."""
+    if empty(new):
+        return False
+    return empty(old) or (generic_season(number, old) and not generic_season(number, new))
+
+
 def unique_names(value):
     """Keep the first spelling of each name. Repeated studios stay one entry."""
     if not isinstance(value, list):
@@ -82,6 +103,9 @@ def combine(results):
                     for name, item in value.items():
                         if not empty(item):
                             bucket.setdefault(name, item)
+                elif key == "title":
+                    if better_season_title(number, target.get(key), value):
+                        target[key] = value
                 elif blank(key, target.get(key)) and not blank(key, value):
                     target[key] = value
     if empty(merged.get("mpaa")) and merged.get("mpaa_fallback"):

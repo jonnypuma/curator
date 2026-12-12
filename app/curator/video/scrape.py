@@ -1440,6 +1440,9 @@ def _prefer_season_source(job, merged, results):
                     for name, item in value.items():
                         if item and not bucket.get(name):
                             bucket[name] = item
+                elif key == "title":
+                    if merge.better_season_title(number, target.get(key), value):
+                        target[key] = value
                 elif not target.get(key):
                     target[key] = value
     current = merged.get("seasons") or {}
@@ -1472,6 +1475,9 @@ def _season_fields(job, merged, results, season):
                 for name, item in value.items():
                     if item and not bucket.get(name):
                         bucket[name] = item
+            elif key == "title":
+                if merge.better_season_title(number, picked.get(key), value):
+                    picked[key] = value
             elif not picked.get(key):
                 picked[key] = value
     if not picked:
@@ -1724,14 +1730,28 @@ def _named_season(number, title):
         number = int(number)
     except (TypeError, ValueError):
         number = None
-    generic = set()
-    if number == 0:
-        generic.update({"specials", "season 0", "series 0"})
-    elif number is not None:
-        generic.update({f"season {number}", f"season {number:02d}", f"series {number}"})
-    if text.lower() in generic:
-        return ""
-    return text
+    return "" if merge.generic_season(number, text) else text
+
+
+def _season_title(job, season, title, locked):
+    """The title to save for this season, or None to leave it. "Season 2" counts as no name: a real name replaces it
+    under every overwrite setting, also when the field is locked (keeping Curator's own "Season 2" from the .nfo locked
+    it), and it never replaces a real name unless Fix Match or the user's own pick says so."""
+    number, old = season.get("season_number"), season.get("title")
+    if merge.empty(title):
+        return None
+    if merge.generic_season(number, old) and not merge.generic_season(number, title):
+        return title
+    if "title" in locked:
+        return None
+    if merge.empty(old):
+        return title
+    if job.policy != "overwrite":
+        return None
+    asked = getattr(job, "fix", False) or getattr(job, "picks", None) is not None
+    if merge.generic_season(number, title) and not merge.generic_season(number, old) and not asked:
+        return None
+    return title
 
 
 def _season_ids(job, ids):
@@ -2635,6 +2655,10 @@ async def _show_scrape(job, client, found, show_id):
             meta = {key: info[key] for key in story_keys + trailer_keys
                     if key not in locked and not merge.blank(key, info.get(key))
                     and (job.policy == "overwrite" or merge.blank(key, season.get(key)))}
+            meta.pop("title", None)
+            season_title = _season_title(job, season, info.get("title"), locked) if "title" in story_keys else None
+            if season_title:
+                meta["title"] = season_title
             premiered = meta.get("premiered") or season.get("premiered") or ""
             want_year = "year" not in locked and (chosen is None or "year" in chosen)
             if want_year and premiered and str(premiered)[:4].isdigit() and (job.policy == "overwrite" or not season.get("year")):

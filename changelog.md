@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.9.9 — 2026-12-12 — A new season no longer gets the NFO changes pill for its own name
+
+- **"Season 2" in the .nfo against nothing in the library.** A new season often has no title at the sources yet, so Curator writes "Season 2" (or "Specials") in its season.nfo, and the year from its premiere date, while the library keeps the field blank. The comparison then reported Curator's own text as a difference, so a show with a new season got the NFO changes pill. Those values now count as the same. A season.nfo with a real name or another year still shows as a difference.
+- **A real season name replaces "Season 2".** "Season 2", "Series 2", "Specials" and the same in a few other languages now count as no name. When a source has a real one at a later scrape, it replaces that text under every overwrite setting, also where the title is locked, because keeping Curator's own "Season 2" from the NFO changes window locked it. A locked season is left alone. When one source says "Season 2" and the next has a name, the name is used.
+- **A real season name is not lost to "Season 2".** A scrape that overwrites no longer puts a numbered title over a name (Fix Match and a title you pick yourself still do), and a scan no longer reads "Season 2" from season.nfo as a title or clears the name when the file has none.
+
 ## v4.9.8 — 2026-12-11 — A show found by Latest added opens, and the .nfo window names its item
 
 - **Latest added on TV Shows.** A show matched because one of its episodes arrived in the last 30 days, but its season did not when the season itself was older, so the show could not be opened: it had no row under it. A season is now dated by its newest episode on disk, as the show already was, so the season and the new episodes show under the show. The Added column of a season shows that date too.

@@ -348,18 +348,31 @@ def read_episodes(path):
     return episodes
 
 
+def season_defaults(season):
+    """What season.nfo gets for a title or year the season does not have: "Season 2", and the year it premiered."""
+    number = season.get("season_number")
+    premiered = str(season.get("premiered") or "")[:4]
+    return {
+        "title": f"Season {number}" if number else "Specials",
+        "year": int(premiered) if len(premiered) == 4 and premiered.isdigit() else None,
+    }
+
+
 def changes(kind, row, text, seasons=None):
     """Fields in the stored .nfo that do not match the database values Curator would write."""
     parsed = _parsed(kind, text, row)
     if parsed is None:
         return {"changes": [], "notes": ["The .nfo could not be read"]}
     current = _current(kind, row or {}, seasons)
+    defaults = season_defaults(row or {}) if kind == "season" else {}
     found = []
     for key, label in _DIFF_FIELDS[kind]:
         stored = _cell(parsed.get(key))
         database = _cell(current.get(key))
         if _same(stored, database, zero_blank=key in {"playcount", "votes"}):
             continue
+        if stored and not database and _same(stored, _cell(defaults.get(key))):
+            continue        # Curator's own filler for a blank season field, not a difference
         row_id = str((row or {}).get("id") or "")
         column = "name" if kind == "set" and key == "title" else _KEEP.get(key)
         item = {"label": label, "file": stored, "database": database}

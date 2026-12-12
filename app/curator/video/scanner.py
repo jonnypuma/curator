@@ -2825,11 +2825,16 @@ def _save_one_season(job, show, show_id, season, folder, season_nfo, names, fold
     season_data = (nfo.read_season(season_nfo) if season_nfo else None) or {}
     season_values = {
         "show_id": show_id, "season_number": season, "path": folder,
-        "title": season_data.get("title") or (values.get("season_names") or {}).get(str(season)),
         "sort_title": season_data.get("sort_title"),
         "artwork": artwork.season(show, season, folder, cache={show: names, **folders}),
         "nfo_path": season_nfo, "nfo_mtime": nfo.mtime(season_nfo) if season_nfo else None,
     }
+    # "Season 2" is no name: it is what Curator writes for a season without one, so it is not read back as a title and
+    # never replaces a name the library has.
+    title = next((name for name in (season_data.get("title"), (values.get("season_names") or {}).get(str(season)))
+                  if name and not merge.generic_season(season, name)), None)
+    if title:
+        season_values["title"] = title
     plot = season_data.get("plot") or (data.get("season_plots") or {}).get(str(season))
     if plot:
         season_values["plot"] = plot

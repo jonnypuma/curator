@@ -55,11 +55,6 @@ def _add(parent, tag, value=None, **attrs):
     return node
 
 
-def _season_year(premiered):
-    text = str(premiered or "")
-    return int(text[:4]) if len(text) >= 4 and text[:4].isdigit() else None
-
-
 _BOARDS = {"US": "MPAA", "DE": "FSK", "GB": "BBFC", "AU": "ACB", "CA": "CHVRS", "FR": "CNC", "NL": "Kijkwijzer"}
 
 
@@ -347,13 +342,13 @@ def show_xml(show, *, dialect="kodi", default_rating="themoviedb", actor_thumbs=
 
 def season_xml(season, show_title=None, dialect="kodi"):
     root = ET.Element("season")
-    _text(root, "title", season.get("title") or (f"Season {season['season_number']}" if season.get("season_number")
-                                                  else "Specials"))
+    defaults = nfo_read.season_defaults(season)
+    _text(root, "title", season.get("title") or defaults["title"])
     _text(root, "showtitle", show_title)
     _text(root, "sorttitle", season.get("sort_title"))
     _text(root, "plot", season.get("plot"))
     _text(root, "premiered", season.get("premiered"))
-    _text(root, "year", season.get("year") or _season_year(season.get("premiered")))
+    _text(root, "year", season.get("year") or defaults["year"])
     _add(root, "seasonnumber", season.get("season_number") or 0)
     _uniqueids(root, season.get("ids") or {}, "tmdb")
     if dialect == "emby":

@@ -236,6 +236,10 @@ A matching `<video>.cmm_mediainfo.xml` is used on an incremental or full scan wh
 
 When **Download missing metadata and artwork during a scan** is on, a movie or show is looked up once. That title's sources are asked together, the metadata is written, and that title's missing images are downloaded before the next title starts. **Limited artwork search** on that same pass downloads a missing poster only. When artwork download is off, the pass still writes metadata and the log says images were skipped. An incremental scan does this for items that are new or changed. A full scan does it for anything still missing. A deep scan looks up every item again. Every scan also looks up the titles of its folders that have no match yet. A scan of chosen folders, one season or one episode does the same for the movies or shows it read (an import from Radarr or Sonarr runs its own lookup instead). When the scan ends, the results window lists under **No match found** every movie or show it covered that still has no confirmed match, and why; **Needs a match** opens them for Fix match. Locked items and locked fields stay as they are. Movie sets stay a separate set scrape. Music still looks up biographies and reviews first, then missing covers.
 
+**Season names.** A title that only repeats the number (*Season 2*, *Series 2*, *Specials*) counts as no name: a real name
+from a later scrape replaces it under every overwrite setting, also when that title is locked, and it never replaces a real
+name. Lock the season itself to keep such a title.
+
 **Placeholder plots.** Some sources give a plot of *TBA*, *TBD*, *To be announced*, *No overview found* or *N/A* for a
 movie or episode they have nothing on yet. Curator treats such a plot (or outline or tagline) as empty: the next scrape
 fills it with a real plot from any source and any overwrite setting, a placeholder never replaces a real plot, and a full
