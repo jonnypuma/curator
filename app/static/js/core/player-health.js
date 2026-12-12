@@ -19,7 +19,10 @@ function playerHealthHtml(results) {
         const retry = waiting
             ? `<br><small>${waiting} update${waiting === 1 ? "" : "s"} wait${waiting === 1 ? "s" : ""} for a retry.</small> <button type="button" class="btn-ghost" data-action="health-retry">Retry now</button>`
             : "";
-        return `<tr><td><strong>${escapeHtml(item.name || item.player || "")}</strong></td><td class="queue-fit ${tone}">${state}</td><td>${escapeHtml(item.message || "")}${retry}</td></tr>`;
+        const restart = item.player === "kodi" && item.ok !== null
+            ? ` <button type="button" class="btn-ghost" data-action="health-restart-kodi">Restart Kodi</button>`
+            : "";
+        return `<tr><td><strong>${escapeHtml(item.name || item.player || "")}</strong></td><td class="queue-fit ${tone}">${state}</td><td>${escapeHtml(item.message || "")}${retry}${restart}</td></tr>`;
     }).join("");
     return `<table class="compare-table"><thead><tr><th>Player</th><th>State</th><th>What it says</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
@@ -30,7 +33,16 @@ async function retryFromPlayerHealth() {
     await loadPlayerHealth();
 }
 
+function askRestartKodi() {
+    askDanger("Restart Kodi?", "Curator tells Kodi to quit. Its container has to start it again by itself (restart: unless-stopped); if it does not, Kodi stays off until you start it. A library update that is running there stops.", "Restart Kodi",
+        async () => {
+            const data = await api("/api/v1/players/kodi/restart", { method: "POST", body: {} });
+            notify(data.message || "Kodi was told to quit.", "info");
+        }, true);
+}
+
 function onHealthAction(name) {
+    if (name === "health-restart-kodi") return askRestartKodi();
     if (name === "health-refresh") return runAction(loadPlayerHealth, "Asking each player…");
     if (name === "health-retry") return runAction(retryFromPlayerHealth, "Queuing…");
     return false;

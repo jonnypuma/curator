@@ -445,6 +445,20 @@ def players_health():
     return {"results": player_health.check_all()}
 
 
+@router.post("/players/kodi/restart")
+def restart_kodi():
+    """Tell the Kodi that gets the library updates to quit, so its container starts it again."""
+    from curator import kodi_restart
+
+    try:
+        kodi_restart.restart("Asked for with the Restart Kodi button.")
+    except kodi_restart.Playing as exc:
+        raise AppError(str(exc), 409) from exc
+    except RuntimeError as exc:
+        raise AppError(str(exc), 502) from exc
+    return {"message": "Kodi was told to quit. The Queue window says when it is back."}
+
+
 class RetryFailed(BaseModel):
     ids: list[str] | None = None
 

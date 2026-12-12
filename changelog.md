@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.0.0 — 2026-12-12 — Curator can restart a Kodi that cannot read its library
+
+- **Restart Kodi when it is stuck.** Kodi can answer every request and still not be able to read its library, for hours, until it is restarted; Curator could only hold the updates. New under Settings, Integrations, Kodi library updates: *Restart Kodi when it answers but cannot read its library*, off by default, with the time to wait (60 minutes). Curator tells Kodi to quit and its container starts it again, which needs a restart policy such as `restart: unless-stopped`. It does not restart while something is playing, and does so at most twice, three hours apart, until Kodi is well again. The held updates are sent as soon as Kodi can read its library.
+- **Restart Kodi button.** In Tools, Player health, and beside Retry failed in the Queue window when a Kodi update failed. Try it once before turning the setting on.
+- **How it went is shown.** Recent library updates says when Kodi was told to quit, and then whether it came back, came back but still cannot read its library, or did not start again.
+- **The box at the top of the TV list deselects again.** With a show open that has episodes that are not on disk, or with a filter on, the box never became fully ticked, because it leaves those rows alone but still counted them. Each click then selected everything again. It now counts only the rows it can tick, and it keeps its state when the list is drawn again.
+
 ## v4.9.9 — 2026-12-12 — A new season no longer gets the NFO changes pill for its own name
 
 - **"Season 2" in the .nfo against nothing in the library.** A new season often has no title at the sources yet, so Curator writes "Season 2" (or "Specials") in its season.nfo, and the year from its premiere date, while the library keeps the field blank. The comparison then reported Curator's own text as a difference, so a show with a new season got the NFO changes pill. Those values now count as the same. A season.nfo with a real name or another year still shows as a difference.

@@ -57,10 +57,9 @@ function renderSetList() {
         if (typeof paintVideoSelection === "function") paintVideoSelection();
         return;
     }
-    const checked = rows.length > 0 && rows.every((set) => selectionHas("set", set.id));
     host.innerHTML = `<div class="vlist">
         <div class="vl-head">
-            <label class="vl-check"><input type="checkbox" data-action="video-check-all" ${checked ? "checked" : ""} title="Select the sets on screen" aria-label="Select the sets on screen"></label>
+            <label class="vl-check"><input type="checkbox" data-action="video-check-all" title="Select or clear the sets on screen" aria-label="Select the sets on screen"></label>
             <button type="button" class="vm-sort" data-action="video-sort" data-col="name">Set${setSortMark("name")}</button>
             <span class="vl-meta">
                 <button type="button" class="vm-sort" data-action="video-sort" data-col="year">Years${setSortMark("year")}</button>

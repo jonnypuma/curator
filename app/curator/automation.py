@@ -136,6 +136,8 @@ def normalize_notify(data):
         "kodi_video_delay": _int(data.get("kodi_video_delay"), 60, 0, 86400),
         "kodi_music_delay": _int(data.get("kodi_music_delay"), 300, 0, 86400),
         "kodi_clean": _flag(data.get("kodi_clean"), True),
+        "kodi_restart": _flag(data.get("kodi_restart"), False),
+        "kodi_restart_after": _int(data.get("kodi_restart_after"), 60, 15, 1440),
         "kodi_paths": _kodi_paths(data.get("kodi_paths")),
         "kodi_notify_enabled": _flag(data.get("kodi_notify_enabled"), True),
         "kodi_notify_host": _text(data.get("kodi_notify_host")),

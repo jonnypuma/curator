@@ -63,6 +63,13 @@ def _health_problem(player):
         return None
 
 
+def recheck(player):
+    """Ask an unwell player again now, not at the next minute, and send what was held for it."""
+    if _unwell.get(player) or _has_held(player):
+        _unwell[player] = 1.0
+        _wake[player].set()
+
+
 def _recover(player):
     """A player that was unwell is asked again once a minute. When it is well, what was held for it is queued again."""
     import time as _time
@@ -79,6 +86,10 @@ def _recover(player):
         return
     if _health_problem(player):
         _unwell[player] = _time.time()
+        if player == "kodi":
+            from curator import kodi_restart
+
+            kodi_restart.maybe_restart()
         return
     _unwell[player] = 0.0
     again = retry_failed(player, held=True)

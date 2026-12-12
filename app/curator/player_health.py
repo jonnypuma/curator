@@ -63,6 +63,10 @@ def problem(player, fresh=False):
     except Exception:                  # a check that breaks must never stop an update
         found = None
     _last[player] = {"at": now, "problem": found}
+    if player == "kodi":
+        from curator import kodi_restart
+
+        kodi_restart.watch(found)
     return found
 
 

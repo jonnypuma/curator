@@ -702,8 +702,6 @@ function matrixTemplate(columns) {
 function matrixHeadHtml(columns) {
     const sort = matrixSort();
     const filters = matrixFilters();
-    const rows = state.video.rows || [];
-    const checked = rows.length > 0 && rows.every((row) => matrixChecked(row));
     const cells = columns.map((column) => {
         const mark = sort.key === column.key ? (sort.dir === "desc" ? " ▾" : " ▴") : "";
         const pinned = column.fixed ? "" : ` draggable="true"`;
@@ -717,7 +715,7 @@ function matrixHeadHtml(columns) {
             <span class="vm-resize" data-col="${column.key}" title="Drag to resize"></span>
         </span>`;
     }).join("");
-    return `<span class="vm-cell vm-check"><input type="checkbox" data-action="video-check-all" ${checked ? "checked" : ""} title="Select the rows on screen" aria-label="Select the rows on screen"></span>${cells}`;
+    return `<span class="vm-cell vm-check"><input type="checkbox" data-action="video-check-all" title="Select or clear the rows on screen" aria-label="Select the rows on screen"></span>${cells}`;
 }
 
 function matrixChecked(row) {
@@ -1023,6 +1021,7 @@ function selectionCount(label, count) {
 }
 
 function paintVideoSelection() {
+    paintMasterBox();
     const scrape = document.getElementById("video-batch-scrape");
     const reload = document.getElementById("video-batch-reload");
     if (!scrape || !reload) return;

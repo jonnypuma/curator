@@ -210,12 +210,32 @@ function paintCheckedRows() {
     state.video.paintToken += 1;
     if (typeof paintVideoRows === "function") paintVideoRows();
     if (typeof paintVideoSelection === "function") paintVideoSelection();
-    const all = document.querySelector("#video-list .vm-head .vm-check input, #video-list .vl-head input");
-    if (all) {
-        // Rows that cannot be checked (missing episodes, loading rows) do not count.
-        const real = (state.video.rows || []).filter((row) => row && row._kind !== "missing" && row._kind !== "loading");
-        const done = real.filter((row) => matrixChecked(row)).length;
-        all.checked = real.length > 0 && done === real.length;
-        all.indeterminate = done > 0 && done < real.length;
-    }
+}
+
+// Does the master box tick this row? Not a missing episode, nor a season or episode the filters leave out (see
+// applyTvChildChecks, which picks by the same rule).
+function rowTakesMasterTick(row) {
+    if (!row || row._kind === "missing" || row._kind === "loading") return false;
+    if (row._kind !== "season" && row._kind !== "episode") return true;
+    if (row._kind === "episode" && row.missing) return false;
+    const detail = tvFiltersOn() ? state.video.showDetails.get(row._showId) : null;
+    if (!detail) return true;
+    const seasonId = String(row._kind === "season" ? row.id : row.season_id);
+    const season = (detail.seasons || []).find((item) => String(item.id) === seasonId);
+    return (detail.episodes || []).some((episode) => String(episode.season_id) === seasonId
+        && (row._kind === "season" || String(episode.id) === String(row.id)) && tvEpisodeKept(detail, season, episode));
+}
+
+// The master box in the header: ticked when every row it can tick is ticked, so that the next click clears them. Rows it
+// leaves alone do not count: with them it never became ticked, and each click selected everything again.
+function masterBoxState(rows) {
+    const some = rows.some((row) => row && row._kind !== "missing" && row._kind !== "loading" && matrixChecked(row));
+    const all = some && rows.every((row) => !row || row._kind === "missing" || row._kind === "loading"
+        || matrixChecked(row) || !rowTakesMasterTick(row));
+    return { checked: all, indeterminate: some && !all };
+}
+
+function paintMasterBox() {
+    const box = document.querySelector("#video-list .vm-head .vm-check input, #video-list .vl-head input");
+    if (box) Object.assign(box, masterBoxState(state.video.rows || []));
 }

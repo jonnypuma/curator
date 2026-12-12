@@ -438,6 +438,9 @@ function kodiLibrarySettingsHtml() {
             ${autoField("notify-kodi-music-delay", "Wait before a music update (seconds)", n.kodi_music_delay, "300", "number")}
             <p class="muted">Music and video wait separately, and each change restarts its wait, so a burst of imports or tag writes becomes one Kodi scan. Webhook scans of movies and TV use the video wait; Lidarr imports and music tag writes use the music wait.</p>
             ${videoCheck("notify-kodi-clean", n.kodi_clean !== false, "Clean the Kodi video library once, after the whole update queue has finished")}
+            ${videoCheck("notify-kodi-restart", n.kodi_restart === true, "Restart Kodi when it answers but cannot read its library")}
+            ${autoField("notify-kodi-restart-after", "Restart after this long (minutes)", n.kodi_restart_after, "60", "number")}
+            <p class="muted">Curator tells Kodi to quit, and its container must then start it again (<code>restart: unless-stopped</code>). Without that, Kodi stays off: try <strong>Restart Kodi</strong> under Tools, Player health first. Never while something is playing, and at most twice, three hours apart, until Kodi is well again.</p>
             <h3>Kodi paths</h3>
             <p class="muted">No path rows means one full video scan for movies and TV together, and one full music scan. Path rows scan only the changed folders, using the path Kodi shows. The webhook queue hands the folders over and does not wait. This job is removed when Kodi reports the scan finished. A stuck scan on Emby, Jellyfin, or Plex does not hold Kodi.</p>
             <div id="notify-kodi-paths" class="auto-rows">
@@ -574,6 +577,8 @@ function readAutomationSettings(root) {
         kodi_video_delay: number("notify-kodi-video-delay", 60),
         kodi_music_delay: number("notify-kodi-music-delay", 300),
         kodi_clean: checked("notify-kodi-clean"),
+        kodi_restart: checked("notify-kodi-restart"),
+        kodi_restart_after: number("notify-kodi-restart-after", 60),
         kodi_paths: [...root.querySelectorAll("[data-kodi-path]")].map((row) => ({
             local: row.querySelector("[data-kodi-local]").value.trim(),
             kodi: row.querySelector("[data-kodi-remote]").value.trim(),
@@ -1117,6 +1122,7 @@ function queueFailedLibraryHtml(rows) {
     if (!rows.length) return "";
     return `<h3 class="queue-group queue-failed-head">Failed <span class="album-count">${rows.length}</span>
             <button type="button" data-action="queue-library-retry-failed">Retry failed</button>
+            ${rows.some((row) => row.player === "kodi") ? `<button type="button" class="btn-ghost" data-action="health-restart-kodi">Restart Kodi</button>` : ""}
             <button type="button" class="btn-ghost btn-remove" data-action="queue-library-clear-failed">Clear failed</button></h3>
         <table class="queue-table"><thead><tr><th>Player</th><th>Media</th><th>Items</th><th>What went wrong</th><th></th></tr></thead>
         <tbody>${rows.map(queueFailedLibraryRow).join("")}</tbody></table>`;
