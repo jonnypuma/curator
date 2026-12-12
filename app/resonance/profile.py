@@ -5,6 +5,10 @@ from resonance import db, library
 from resonance.errors import AppError
 from resonance.fields import clean_text, genre_label, genre_name, website_url, year_from
 from resonance.sources import audiodb, lastfm, musicbrainz
+from resonance.textcheck import about_a_work, about_music, fits_biography, joint_names, same_name
+
+# An orchestra with six soloists needs no seven biographies.
+JOINT_LIMIT = 6
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +91,7 @@ def scrape(artist_id, query=None, mbid=None):
         try:
             remote = musicbrainz.get_artist(chosen)
         except Exception as exc:
-            raise AppError(f"MusicBrainz lookup failed: {exc}", 502) from exc
+            raise AppError(musicbrainz.failure(exc), 502) from exc
     elif text:
         remote = _remote_by_name(text)
     else:
@@ -123,15 +127,19 @@ def scrape(artist_id, query=None, mbid=None):
     desc_order = metadata_sources("descriptors")
     page = _allmusic_artist(lookup_name, artist, remote) if "allmusic" in bio_order or "allmusic" in desc_order else None
     _home, _discogs, wiki_url = _relation_urls(remote)
-    biography, biography_source = _biography_by_priority(
-        bio_order,
-        page,
-        record,
-        info,
-        lookup_name,
-        wiki_url=wiki_url,
-        hint=remote.get("disambiguation") or "",
-    )
+    if member:
+        biography, biography_source = _joint_biography(artist), ""
+    else:
+        biography, biography_source = _biography_by_priority(
+            bio_order,
+            page,
+            record,
+            info,
+            lookup_name,
+            wiki_url=wiki_url,
+            hint=remote.get("disambiguation") or "",
+            sure=bool(found_id),
+        )
     style, mood = _descriptors_by_priority(desc_order, page, record, info)
     before = len(fields)
     _put(fields, "style", style)
@@ -170,9 +178,9 @@ def search_by_name(query):
     if not name:
         raise AppError("Type an artist name to search")
     try:
-        hits = musicbrainz.search_artists(name, limit=8) or []
+        hits = musicbrainz.patient(lambda: musicbrainz.search_artists(name, limit=8)) or []
     except Exception as exc:
-        raise AppError(f"MusicBrainz lookup failed: {exc}", 502) from exc
+        raise AppError(musicbrainz.failure(exc), 502) from exc
     choices = []
     for hit in hits:
         if not hit.get("id"):
@@ -229,11 +237,37 @@ def _pick_biography(found, order, longest):
     return text, source
 
 
+def _joint_biography(artist):
+    """The biographies of the artists on a collaboration, one after the other, each under its artist's name.
+
+    The library's own text about a member is used when there is one; otherwise the member is looked up by id. A member
+    nothing is found for is left out. Nobody outside the collaboration is ever used."""
+    from resonance import collab
+
+    parts = []
+    for member in collab.members(artist)[:JOINT_LIMIT]:
+        name = str(member.get("name") or "").strip()
+        if not name:
+            continue
+        row = db.fetchone("SELECT biography, biography_custom FROM artists WHERE musicbrainz_artist_id = %s "
+                          "AND btrim(COALESCE(biography, '')) <> '' ORDER BY created_at LIMIT 1", (member["id"],)) or {}
+        text = str(row.get("biography") or "").strip()
+        if text and not row.get("biography_custom") and not fits_biography(text, name):
+            text = ""
+        if not text:
+            text = biography_text(name, member["id"]).strip()
+        if text:
+            parts.append(f"{name}\n{text}")
+    return "\n\n".join(parts)
+
+
 def biography_text(name, mbid, artist=None):
     """The biography Find metadata would keep for this artist."""
     from resonance.settings import metadata_sources
 
     order = metadata_sources("biography")
+    if joint_names(artist):
+        return _joint_biography(artist)
     page = _allmusic_artist(name, artist, {}) if "allmusic" in order else None
     record = _source(audiodb.artist_by_mbid, mbid) if "theaudiodb" in order and mbid else {}
     info = {}
@@ -250,11 +284,22 @@ def biography_text(name, mbid, artist=None):
         name,
         wiki_url=(artist or {}).get("wikipedia_url") or "",
         hint=(artist or {}).get("disambiguation") or "",
+        sure=bool(mbid),
     )
     return text or ""
 
 
-def _biography_by_priority(order, page, record, info, name, wiki_url="", hint=""):
+def _belongs(source, text, name, info, sure, linked):
+    """Whether this text is about the artist. What was found by MusicBrainz id, or behind the link MusicBrainz has, may
+    leave the name out (a stage name, another spelling); what was found by name may not."""
+    if source == "lastfm":
+        sure = sure and (not info.get("name") or same_name(info["name"], name) or fits_biography(text, name))
+    if source == "theaudiodb" or (source == "lastfm" and sure) or (source == "wikipedia" and linked):
+        return about_music(text) and not about_a_work(text)
+    return fits_biography(text, name)
+
+
+def _biography_by_priority(order, page, record, info, name, wiki_url="", hint="", sure=False):
     from resonance.settings import load as load_settings
 
     longest = load_settings().get("biography_longest", True) is not False
@@ -262,6 +307,9 @@ def _biography_by_priority(order, page, record, info, name, wiki_url="", hint=""
     for source in order:
         text = _biography_text(source, page, record, info, name, wiki_url, hint)
         if not text or lastfm.is_disambiguation(text):
+            continue
+        if not _belongs(source, text, name, info or {}, sure, "/wiki/" in str(wiki_url or "")):
+            logger.info("the %s biography found for %s is about something else", source, name)
             continue
         if not longest:
             return text, source
@@ -462,7 +510,7 @@ def _remote_by_name(name):
     try:
         hits = musicbrainz.search_artists(name, limit=1)
     except Exception as exc:
-        raise AppError(f"MusicBrainz lookup failed: {exc}", 502) from exc
+        raise AppError(musicbrainz.failure(exc), 502) from exc
     if not hits:
         return None
     found = hits[0].get("id")
@@ -471,7 +519,7 @@ def _remote_by_name(name):
     try:
         return musicbrainz.get_artist(found)
     except Exception as exc:
-        raise AppError(f"MusicBrainz lookup failed: {exc}", 502) from exc
+        raise AppError(musicbrainz.failure(exc), 502) from exc
 
 
 def _remote_artist(artist):
@@ -483,12 +531,13 @@ def _remote_artist(artist):
         try:
             return musicbrainz.get_artist(str(mbid))
         except Exception as exc:
-            raise AppError(f"MusicBrainz lookup failed: {exc}", 502) from exc
+            raise AppError(musicbrainz.failure(exc), 502) from exc
     try:
         hits = musicbrainz.search_artists(artist["name"])
     except Exception as exc:
-        raise AppError(f"MusicBrainz lookup failed: {exc}", 502) from exc
-    if not hits:
+        raise AppError(musicbrainz.failure(exc), 502) from exc
+    # The nearest match of a search is another artist when MusicBrainz does not have this one.
+    if not hits or musicbrainz.name_score(artist["name"], hits[0]) < 0.9:
         return None
     found = hits[0].get("id")
     if not found:
@@ -496,4 +545,4 @@ def _remote_artist(artist):
     try:
         return musicbrainz.get_artist(found)
     except Exception as exc:
-        raise AppError(f"MusicBrainz lookup failed: {exc}", 502) from exc
+        raise AppError(musicbrainz.failure(exc), 502) from exc

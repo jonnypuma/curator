@@ -791,7 +791,7 @@ async function searchAlbumReviews() {
     const body = document.getElementById("review-search-body");
     if (!artist && !title) throw new Error("Type an artist or an album title.");
     if (body) body.innerHTML = `<p class="muted">Searching…</p>`;
-    const data = await api(`/api/albums/${album.id}/review`, { method: "POST", body: { search: true, artist, title } });
+    const data = await searchOrSay(body, `/api/albums/${album.id}/review`, { method: "POST", body: { search: true, artist, title } });
     if (artistInput && data.artist && artistInput.value.trim() === artist) artistInput.value = data.artist;
     if (titleInput && data.title && titleInput.value.trim() === title) titleInput.value = data.title;
     state.reviewChoices = data.choices || [];

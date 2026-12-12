@@ -1918,6 +1918,10 @@ def _upsert_track(conn, album_id, item, release_group):
             bit_depth = EXCLUDED.bit_depth,
             bitrate = EXCLUDED.bitrate,
             lyrics_type = EXCLUDED.lyrics_type,
+            -- Another title or artist is another search for lyrics.
+            lyrics_checked_at = CASE WHEN tracks.title IS DISTINCT FROM EXCLUDED.title
+                                       OR tracks.artist_name IS DISTINCT FROM EXCLUDED.artist_name
+                                     THEN NULL ELSE tracks.lyrics_checked_at END,
             musicbrainz_track_id = EXCLUDED.musicbrainz_track_id,
             musicbrainz_release_group_id = EXCLUDED.musicbrainz_release_group_id,
             tags = EXCLUDED.tags,
@@ -3593,6 +3597,12 @@ def _store_missing_artist(artist, found, longest=False):
     filled = []
     stored = str(artist.get("biography") or "").strip()
     biography = clean_text((found or {}).get("biography"), 20000)
+    from resonance.textcheck import fits_biography, joint_names
+
+    joint = joint_names(artist)
+    if (stored and not artist.get("biography_custom") and not fits_biography(stored, artist.get("name"), joint)
+            and fits_biography(biography, artist.get("name"), joint)):
+        stored = ""          # somebody else's: any text about this artist is better, also a shorter one
     outcome = "kept" if stored else "missing"
     wrote_biography = False
     if biography and not artist.get("biography_custom"):

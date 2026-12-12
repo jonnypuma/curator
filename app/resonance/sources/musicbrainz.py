@@ -14,6 +14,7 @@ _lock = threading.Lock()
 _state = {"state": "ready", "detail": "MusicBrainz API"}
 _patched = False
 _timeout = threading.local()
+_tries = threading.local()
 _net = threading.local()     # seconds spent in HTTP on this thread (calltime)
 
 
@@ -60,9 +61,27 @@ def _limit_requests():
 
         if cancelled():
             raise ScanCancelled()
-        return original(_Opener(opener), req, body, max_retries=2, retry_delay_delta=0.5)
+        # A busy MusicBrainz answers 503 with "Retry-After: 1" and turns down a share of the requests. Someone who is
+        # waiting for an answer gets more tries, each after a longer pause.
+        return original(_Opener(opener), req, body, max_retries=getattr(_tries, "count", None) or 2, retry_delay_delta=1.0)
 
     module._safe_read = _safe_read
+
+
+def patient(func):
+    """Run a lookup the user is waiting for: up to five tries (about ten seconds) when MusicBrainz is busy."""
+    _tries.count = 5
+    try:
+        return func()
+    finally:
+        _tries.count = None
+
+
+def failure(exc):
+    """What went wrong, in words for the user."""
+    if "503" in str(exc):
+        return "MusicBrainz is busy and turned the search away."
+    return f"MusicBrainz lookup failed: {exc}"
 
 
 def call(func):
@@ -246,6 +265,11 @@ def _artist_similarity(query, hit):
                     return 1.0
                 best = max(best, SequenceMatcher(None, left_key, right_key).ratio())
     return best
+
+
+def name_score(query, hit):
+    """How well a search hit's name, sort name or alias matches, from 0 to 1."""
+    return _artist_similarity(query, hit)
 
 
 def _rank_artists(query, hits):

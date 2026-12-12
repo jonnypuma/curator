@@ -1498,6 +1498,12 @@ def tv_selection(show_ids, filters=None):
             if all(test(facts) for test in tests):
                 bucket(row["show_id"])["episodes"].append(str(row["id"]))
                 seasons.setdefault(str(row["show_id"]), set()).add(str(row["season_id"]))
+        if names == ["new"]:
+            # A season can be New while its episodes were each marked Processed. One with no file on disk is not New.
+            for row in db.fetchall(
+                "SELECT s.id, s.show_id FROM tv_seasons s WHERE s.status = 'NEW' AND s.show_id = ANY(%s) "
+                "AND EXISTS (SELECT 1 FROM tv_episodes e WHERE e.season_id = s.id AND NOT e.missing)", (ids,)):
+                seasons.setdefault(str(row["show_id"]), set()).add(str(row["id"]))
         for show_id, picked in seasons.items():
             bucket(show_id)["seasons"] = sorted(picked)
     elif set(names) <= SEASON_FILTERS:

@@ -25,6 +25,8 @@ _gate = Gate(1.5)
 _DOWN_SECONDS = 300
 _down = {"until": 0.0, "lock": threading.Lock()}
 
+_answer = threading.local()
+
 SOURCES = ("lrcmux", "netease", "megalobiz", "youtube", "musixmatch", "genius", "lrclib", "apple_music")
 DEFAULT_SOURCES = "lrcmux,netease,megalobiz,youtube,musixmatch,genius"
 _TIMESTAMP = re.compile(r"^\s*(\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\])+\s*")
@@ -119,11 +121,13 @@ def fetch(artist, title):
     base = address()
     if not base or not artist or not title:
         return None
+    _answer.failed = True
     with _down["lock"]:
         if time.monotonic() < _down["until"]:
             return None
     sources = clean_sources(settings.load().get("lyrica_sources") or DEFAULT_SOURCES)
     found, error = _ask(base, sources, artist, title)
+    _answer.failed = bool(error)
     if error and "could not be reached" in error:
         with _down["lock"]:
             _down["until"] = time.monotonic() + _DOWN_SECONDS
@@ -131,6 +135,11 @@ def fetch(artist, title):
     elif error:
         logger.info("%s for %s - %s", error, artist, title)
     return found
+
+
+def no_answer():
+    """True when Lyrica could not be asked for this thread's last song, or failed on it."""
+    return bool(getattr(_answer, "failed", False))
 
 
 def test(url=None, sources=None):

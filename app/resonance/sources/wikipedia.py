@@ -1,3 +1,4 @@
+import re
 from urllib.parse import quote, unquote, urlsplit
 
 from resonance.sources.client import get_json
@@ -26,12 +27,29 @@ def for_artist(name, url="", hint=""):
     linked = from_url(url) if url else None
     if linked:
         return linked
+    from resonance.textcheck import about_a_work, about_music, same_name
+
     query = " ".join(part for part in (str(name or "").strip(), str(hint or "").strip()) if part)
-    return summary(query)
+    return summary(query, lambda title: same_name(title, name), lambda text: about_music(text) and not about_a_work(text))
 
 
-def summary(query):
-    if not query:
+def for_album(title, artist):
+    """Summary of the page of this album. The search also returns other albums, the artist and lists."""
+    from resonance.fields import title_without_type
+    from resonance.textcheck import about_a_work, fits_review, names_it, same_title
+
+    title = title_without_type(title)
+
+    return summary(f"{title} {artist} album", lambda found: same_title(found, title),
+                   lambda text: about_a_work(text) and fits_review(text, title, artist) and names_it(text, artist))
+
+
+_NOTE = re.compile(r"\s*\([^)]*\)$")
+
+
+def summary(query, title_fits, text_fits):
+    """The first search hit whose title (without a note such as "(band)") and text fit."""
+    if not str(query or "").strip():
         return None
     search = get_json(
         "https://en.wikipedia.org/w/api.php",
@@ -46,11 +64,11 @@ def summary(query):
     hits = ((search or {}).get("query") or {}).get("search") or []
     for hit in hits:
         title = hit.get("title")
-        if not title:
+        if not title or not title_fits(_NOTE.sub("", title)):
             continue
         page = get_json(f"https://en.wikipedia.org/api/rest_v1/page/summary/{quote(title.replace(' ', '_'))}")
         text = usable(page)
-        if text:
+        if text and text_fits(text):
             return text
     return None
 

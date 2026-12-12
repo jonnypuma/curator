@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -9,6 +10,7 @@ from resonance.sources.pace import gate_for
 
 logger = logging.getLogger(__name__)
 _down_until = {}
+_answer = threading.local()
 
 
 def _call(url, func):
@@ -61,6 +63,7 @@ def _mark_down(url, seconds=45):
 def get_json(url, params=None, headers=None):
     from resonance.jobs import ScanCancelled
 
+    _answer.failed = True          # until the site has answered
     if _origin_down(url):
         return None
     last = None
@@ -72,6 +75,7 @@ def get_json(url, params=None, headers=None):
             )
             status = response.status_code
             if status == 404:
+                _answer.failed = False
                 return None
             if status in (429, 503):
                 if attempt < 2:
@@ -89,7 +93,9 @@ def get_json(url, params=None, headers=None):
             from resonance.connections import clear_url
 
             clear_url(url)
-            return response.json()
+            data = response.json()
+            _answer.failed = False
+            return data
         except ScanCancelled:
             raise
         except Exception as exc:
@@ -104,6 +110,11 @@ def get_json(url, params=None, headers=None):
 
     note_url(url, f"{_origin(url)}: {last}")
     return None
+
+
+def no_answer():
+    """True when this thread's last get_json got no answer at all, which is not the same as "not found"."""
+    return bool(getattr(_answer, "failed", False))
 
 
 def host_down(url):

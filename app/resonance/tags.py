@@ -1,4 +1,5 @@
 import logging
+import re
 
 import mutagen
 
@@ -201,6 +202,34 @@ def read_easy(path):
             if value is not None:
                 raw[str(key)] = value
     return normalize_tag_names(raw), audio.info
+
+
+_LRC_LINE = re.compile(r"^\s*\[\d{1,3}:\d{2}", re.M)
+
+
+def embedded_lyrics(path):
+    """"synced", "plain" or "" for the lyrics inside an audio file. Only reads the tags."""
+    try:
+        audio = mutagen.File(path)
+    except Exception as exc:
+        logger.info("tag read failed for %s: %s", path, exc)
+        return ""
+    found = ""
+    for key, value in (list(audio.tags.items()) if audio is not None and audio.tags is not None else []):
+        name = str(key).lower()
+        if name.startswith("sylt") and getattr(value, "text", None):
+            return "synced"
+        if "lyric" not in name and not name.startswith("uslt") and name != "\u00a9lyr":
+            continue
+        if "lyricist" in name:
+            continue
+        text = getattr(value, "text", value)
+        text = "\n".join(str(item) for item in text) if isinstance(text, (list, tuple)) else str(text or "")
+        if _LRC_LINE.search(text):
+            return "synced"
+        if text.strip():
+            found = "plain"
+    return found
 
 
 def technical(info):

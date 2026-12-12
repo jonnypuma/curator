@@ -1171,6 +1171,14 @@ def get_track(track_id):
     return track
 
 
+def _keep_album_artists(file_map, track, before):
+    """The library can know the Album artists of a collaboration while the file does not have the tag
+    (collab._fill_album_artists). A save writes it, unless the save itself changes the album artist."""
+    names = str((track.get("tags") or {}).get("albumartists") or "").strip()
+    if names and not (before or {}).get("albumartists") and not {"albumartist", "albumartists"} & set(file_map):
+        file_map["albumartists"] = names
+
+
 def _write_track_file(track_id, body):
     from resonance import undo
     from resonance.paths import assert_library_writable
@@ -1180,6 +1188,7 @@ def _write_track_file(track_id, body):
     assert_library_writable(path)
     normalized = normalize_track_update(body, track.get("tags") or {})
     before, _info = tags.read_easy(path)
+    _keep_album_artists(normalized["file_map"], track, before)
     skipped = tags.write_easy(path, normalized["file_map"])
     undo.snapshot_tags(track["id"], path, before)
     raw, _info = tags.read_easy(path)
@@ -1471,6 +1480,18 @@ def _nfo_blank(value):
     return not str(value).strip()
 
 
+def _own_text(kind, item_id, text):
+    """False for a file's biography or review that is about something else. It was emptied in the library for that reason."""
+    from resonance.textcheck import fits_biography, fits_review, joint_names
+
+    if kind == "album":
+        album = db.fetchone("SELECT al.title, ar.name AS artist FROM albums al JOIN artists ar ON ar.id = al.artist_id "
+                            "WHERE al.id = %s", (item_id,)) or {}
+        return not album.get("title") or fits_review(text, album["title"], album.get("artist"))
+    artist = db.fetchone("SELECT * FROM artists WHERE id = %s", (item_id,)) or {}
+    return not artist.get("name") or fits_biography(text, artist["name"], joint_names(artist))
+
+
 def fill_blank_from_nfo(kind, item_id):
     """Copy into the database every value the .nfo holds for a field the database has blank. Returns the labels.
 
@@ -1495,7 +1516,7 @@ def fill_blank_from_nfo(kind, item_id):
         if not row or row.get("locked") or field in (row.get("locked_fields") or []):
             continue
         stored = _coerce_nfo_value(columns[field], change.get("file"))
-        if _nfo_blank(stored):
+        if _nfo_blank(stored) or (field in {"biography", "review"} and not _own_text(target, row_id, stored)):
             continue
         try:
             if columns[field] == "list":
@@ -1820,10 +1841,13 @@ def artist_twin_ids():
     """{artist id: [ids of the other artist folders that are the same artist]}.
 
     Two folders are the same artist when they share a MusicBrainz artist id, or have the same name once capitals and
-    punctuation are ignored. A pair marked Not duplicates does not count for each other."""
+    punctuation are ignored. A pair marked Not duplicates does not count for each other. An entry Curator made for a
+    collaboration has no folder and cannot be merged, so it is never a duplicate."""
+    from resonance import collab
     from resonance.fields import norm_name
 
-    rows = db.fetchall("SELECT id::text AS id, name, musicbrainz_artist_id::text AS mbid FROM artists")
+    rows = [row for row in db.fetchall("SELECT id::text AS id, name, path, musicbrainz_artist_id::text AS mbid FROM artists")
+            if not collab.is_own_path(row.get("path"))]
     parent = {row["id"]: row["id"] for row in rows}
 
     def find(item):

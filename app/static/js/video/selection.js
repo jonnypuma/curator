@@ -140,6 +140,13 @@ function selectionToggleVisible(on) {
     if (!showIds.length || typeof applyTvChildChecks !== "function") return Promise.resolve();
     // Shows that are already loaded follow straight away.
     showIds.forEach((id) => applyTvChildChecks("show", id, on));
+    // That leaves out what is not on disk or does not match the filters. Select all means every row on screen, so
+    // those that are listed are ticked as well.
+    if (on) {
+        rows.forEach((row) => {
+            if (row && (row._kind === "season" || row._kind === "episode")) selectionSet(row._kind, row.id, true);
+        });
+    }
     // Unchecking has nothing to fetch: an unloaded show has no checked children.
     if (!on) return Promise.resolve();
     return selectionCascadeShows(showIds, on, token);
@@ -212,27 +219,11 @@ function paintCheckedRows() {
     if (typeof paintVideoSelection === "function") paintVideoSelection();
 }
 
-// Does the master box tick this row? Not a missing episode, nor a season or episode the filters leave out (see
-// applyTvChildChecks, which picks by the same rule).
-function rowTakesMasterTick(row) {
-    if (!row || row._kind === "missing" || row._kind === "loading") return false;
-    if (row._kind !== "season" && row._kind !== "episode") return true;
-    if (row._kind === "episode" && row.missing) return false;
-    const detail = tvFiltersOn() ? state.video.showDetails.get(row._showId) : null;
-    if (!detail) return true;
-    const seasonId = String(row._kind === "season" ? row.id : row.season_id);
-    const season = (detail.seasons || []).find((item) => String(item.id) === seasonId);
-    return (detail.episodes || []).some((episode) => String(episode.season_id) === seasonId
-        && (row._kind === "season" || String(episode.id) === String(row.id)) && tvEpisodeKept(detail, season, episode));
-}
-
-// The master box in the header: ticked when every row it can tick is ticked, so that the next click clears them. Rows it
-// leaves alone do not count: with them it never became ticked, and each click selected everything again.
+// The master box in the header: ticked when every row on screen that has a box is ticked, a dash when some are.
 function masterBoxState(rows) {
-    const some = rows.some((row) => row && row._kind !== "missing" && row._kind !== "loading" && matrixChecked(row));
-    const all = some && rows.every((row) => !row || row._kind === "missing" || row._kind === "loading"
-        || matrixChecked(row) || !rowTakesMasterTick(row));
-    return { checked: all, indeterminate: some && !all };
+    const real = rows.filter((row) => row && row._kind !== "missing" && row._kind !== "loading");
+    const done = real.filter((row) => matrixChecked(row)).length;
+    return { checked: done > 0 && done === real.length, indeterminate: done > 0 && done < real.length };
 }
 
 function paintMasterBox() {

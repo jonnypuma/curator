@@ -954,8 +954,13 @@ function nfoChangePill(row) {
 
 // A missing episode has no file yet, so it is not new, processed or ignored: its status is Missing. It becomes New when
 // its file arrives and is scanned.
+// A season with no episode on disk is missing too (a scan makes one from a season .nfo that was left behind).
 function isMissingRow(row) {
-    return !!row && (!!row.missing || row._kind === "missing");
+    if (!row) return false;
+    if (row._kind === "season" && row.episode_count != null && row.status !== "IGNORED") {
+        return Number(row.episode_count) - Number(row.missing_count || 0) <= 0;
+    }
+    return !!row.missing || row._kind === "missing";
 }
 
 function videoStatus(row, skipNew) {

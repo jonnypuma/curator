@@ -750,10 +750,12 @@ function paintNfoChanges(diff, stale, filename) {
     box.classList.remove("hidden");
     const fileLabel = filename || "File";
     box.innerHTML = `<div class="nfo-diff-head"><span></span><span></span><span>${escapeHtml(fileLabel)}</span><span>Database</span></div>${changes.map((row) => {
-        const keep = row.field && row.kind && row.id
-            ? `<button type="button" class="btn-ghost nfo-keep" data-action="nfo-keep-field" data-kind="${escapeHtml(row.kind)}" data-id="${escapeHtml(row.id)}" data-field="${escapeHtml(row.field)}"${row.from_kind ? ` data-from-kind="${escapeHtml(row.from_kind)}" data-from-id="${escapeHtml(row.from_id || "")}"` : ""}>Keep .nfo field</button>`
-            : "";
-        return `<div class="nfo-diff-row"><span>${keep}</span><span>${escapeHtml(row.label)}</span><span>${escapeHtml(nfoBlank(row.file, "not in the file"))}</span><span>${escapeHtml(nfoBlank(row.database, "not in the database"))}</span></div>`;
+        const target = `data-kind="${escapeHtml(row.kind)}" data-id="${escapeHtml(row.id)}" data-field="${escapeHtml(row.field)}"${row.from_kind ? ` data-from-kind="${escapeHtml(row.from_kind)}" data-from-id="${escapeHtml(row.from_id || "")}"` : ""}`;
+        const own = row.field && row.kind && row.id;
+        const tip = `Remove ${row.label} from the library and the .nfo`;
+        const keep = (own ? `<button type="button" class="btn-ghost nfo-keep" data-action="nfo-keep-field" ${target}>Keep .nfo field</button>` : "")
+            + (own && row.removable ? `<button type="button" class="title-delete nfo-remove" data-action="nfo-remove-field" ${target} data-label="${escapeHtml(row.label)}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">${trashSvg()}</button>` : "");
+        return `<div class="nfo-diff-row"><span class="nfo-diff-actions">${keep}</span><span>${escapeHtml(row.label)}</span><span>${escapeHtml(nfoBlank(row.file, "not in the file"))}</span><span>${escapeHtml(nfoBlank(row.database, "not in the database"))}</span></div>`;
     }).join("")}`;
 }
 
@@ -796,18 +798,35 @@ async function copyOpenNfo() {
     notify("Copied the .nfo.", "info");
 }
 
+function nfoFieldBody(action) {
+    return {
+        kind: action.dataset.kind,
+        id: action.dataset.id,
+        field: action.dataset.field,
+        from_kind: action.dataset.fromKind || "",
+        from_id: action.dataset.fromId || "",
+    };
+}
+
 async function keepNfoField(action) {
-    await api("/api/v1/nfo/keep", {
-        method: "POST",
-        body: {
-            kind: action.dataset.kind,
-            id: action.dataset.id,
-            field: action.dataset.field,
-            from_kind: action.dataset.fromKind || "",
-            from_id: action.dataset.fromId || "",
-        },
-    });
+    await api("/api/v1/nfo/keep", { method: "POST", body: nfoFieldBody(action) });
     notify("The database now uses that .nfo value.", "success");
+    await reopenNfoModal();
+}
+
+function removeNfoField(action) {
+    const label = action.dataset.label || "this field";
+    const body = nfoFieldBody(action);
+    const all = body.field === "rating" ? " The ratings of every site go, with their votes." : "";
+    askDanger(`Remove ${label}?`, `${label} is emptied in the library and its tag is taken out of the .nfo. The rest of the .nfo stays as it is.${all}`,
+        "Remove", () => runAction(async () => {
+            await api("/api/v1/nfo/remove", { method: "POST", body });
+            notify(`${label} was removed from the library and the .nfo.`, "success");
+            await reopenNfoModal();
+        }, "Removing the field…"), true);
+}
+
+async function reopenNfoModal() {
     const source = state.nfoModal;
     if (source && source.kind) await showVideoNfo(source.kind, source.id);
     else if (source && source.subject === "album" && source.id) await showAlbumNfoModal(source.id);

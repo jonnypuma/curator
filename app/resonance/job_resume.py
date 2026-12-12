@@ -56,10 +56,16 @@ def restore():
     for table in _TABLES:
         try:
             rows = db.fetchall(
+                # RETURNING gives the row as it is after the update, so what is cleared is read in taken first.
                 f"""
-                UPDATE {table} SET resume = NULL
-                WHERE status = 'interrupted' AND resume IS NOT NULL
-                RETURNING id::text AS id, processed, resume
+                WITH taken AS (
+                    SELECT id, processed, resume FROM {table}
+                    WHERE status = 'interrupted' AND resume IS NOT NULL
+                    ORDER BY started_at
+                    FOR UPDATE
+                )
+                UPDATE {table} SET resume = NULL FROM taken WHERE {table}.id = taken.id
+                RETURNING taken.id::text AS id, taken.processed, taken.resume
                 """
             )
         except Exception:
@@ -78,6 +84,8 @@ def _continue(table, row):
     starter = STARTERS.get(kind)
     if starter is None:
         logger.warning("no way to continue a %s job", kind)
+        db.execute(f"UPDATE {table} SET message = %s WHERE id = %s",
+                   ("Interrupted by restart, could not continue: how to start it again was not stored", row["id"]))
         return
     items = remaining(payload, row.get("processed"))
     if items is not None and not items:

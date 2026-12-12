@@ -1642,7 +1642,7 @@ function ignoredToggleItem(target, many) {
 
 function processedToggleItem(target, many) {
     const rows = menuTargetRows(target);
-    const isNew = (row) => row.status === "NEW" || ((row._kind === "show" || row._kind === "season" || target.kind === "show") && !!row.new_count);
+    const isNew = (row) => (row.status === "NEW" && !isMissingRow(row)) || ((row._kind === "show" || row._kind === "season" || target.kind === "show") && !!row.new_count);
     const done = rows.filter((row) => row.status === "PROCESSED" && !isNew(row)).length;
     if (rows.length && done === rows.length) return ["status-NEW", `Mark as new${many}`, true];
     if (done === 0) return ["status-PROCESSED", `Mark as processed${many}`, true];

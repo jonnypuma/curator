@@ -410,7 +410,7 @@ async def split_albums_undo(body: dict | None = JsonBody):
 
 @router.post("/api/artists/{artist_id}/collab-lead")
 async def set_collab_lead(artist_id: str, body: dict | None = JsonBody):
-    """Which member of a collaboration folder supplies its artwork and biography."""
+    """Which member of a collaboration folder supplies its artwork."""
     payload = body_dict(body)
 
     def work():

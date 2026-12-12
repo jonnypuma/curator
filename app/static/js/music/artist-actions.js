@@ -86,13 +86,23 @@ async function openArtistManualSearch() {
     await runArtistMetadataSearch();
 }
 
+// A search that fails says so in its own window, instead of leaving "Searching…" there.
+async function searchOrSay(body, path, options) {
+    try {
+        return await api(path, options);
+    } catch (error) {
+        if (body) body.innerHTML = `<p class="muted">${escapeHtml((error && error.message) || "The search failed.")} Press Search to try again.</p>`;
+        throw error;
+    }
+}
+
 async function runArtistMetadataSearch() {
     if (!state.artistId) throw new Error("Open an artist first.");
     const input = document.getElementById("artist-search-query");
     const query = input ? input.value.trim() : "";
     const body = document.getElementById("artist-search-body");
     if (body) body.innerHTML = `<p class="muted">Searching…</p>`;
-    const data = await api(`/api/artists/${state.artistId}/search`, { method: "POST", body: { query } });
+    const data = await searchOrSay(body, `/api/artists/${state.artistId}/search`, { method: "POST", body: { query } });
     if (input && data.query && input.value.trim() === query) input.value = data.query;
     const choices = data.choices || [];
     if (!body) return;
@@ -123,7 +133,7 @@ async function searchAddArtist() {
     const body = document.getElementById("add-artist-body");
     if (!query) throw new Error("Type an artist name.");
     if (body) body.innerHTML = `<p class="muted">Searching…</p>`;
-    const data = await api("/api/library/artist-search", { method: "POST", body: { query } });
+    const data = await searchOrSay(body, "/api/library/artist-search", { method: "POST", body: { query } });
     if (input && data.query && input.value.trim() === query) input.value = data.query;
     const choices = data.choices || [];
     if (!body) return;

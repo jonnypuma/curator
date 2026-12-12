@@ -1134,3 +1134,7 @@ CREATE INDEX IF NOT EXISTS tracks_several_albumartists_idx ON tracks (album_id)
 -- v4.9.2: how to continue a job after a restart (resonance/job_resume.py).
 ALTER TABLE work_jobs ADD COLUMN IF NOT EXISTS resume JSONB;
 ALTER TABLE batch_jobs ADD COLUMN IF NOT EXISTS resume JSONB;
+
+-- v5.0.2: a lyrics search that found nothing (or an instrumental), and what was asked (resonance/lyrics.py).
+ALTER TABLE tracks ADD COLUMN IF NOT EXISTS lyrics_checked_at TIMESTAMPTZ;
+ALTER TABLE tracks ADD COLUMN IF NOT EXISTS lyrics_checked_with TEXT;

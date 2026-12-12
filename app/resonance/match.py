@@ -1096,6 +1096,8 @@ def _update_release_rows(album, artist, body, warnings, mark_processed=True):
             ),
         )
     artist_mbid = opt_uuid(body.get("artist_mbid"), "artist id")
+    if artist_mbid and not _is_artists_own_id(artist_mbid, artist, album):
+        artist_mbid = None
     biography = clean_text(body.get("biography"), 20000) or None
     if biography and lastfm.is_disambiguation(biography):
         biography = None
@@ -1152,6 +1154,16 @@ def _update_release_rows(album, artist, body, warnings, mark_processed=True):
             """,
             (biography, artist_type, *genre_params, mark_processed, artist["id"]),
         )
+
+
+def _is_artists_own_id(mbid, artist, album):
+    """The id of a match is that of the first credited artist. A collaboration does not take it as its own, and neither
+    does a folder when an artist of another name has it: both would then be listed as duplicates of each other."""
+    from resonance import collab
+
+    if collab.members(artist) or collab.is_the_pairing(artist.get("name"), artist.get("path"), [album]):
+        return False
+    return not db.artist_mbid_blocked(mbid, artist.get("name"), artist["id"])
 
 
 def _write_nfos(album_id, cfg):
@@ -1937,6 +1949,8 @@ def _review_from(order, page, group_id, title, artist, lastfm_album=None):
 
 
 def _review_candidates(order, page, group_id, title, artist, lastfm_album=None, first_only=False):
+    from resonance.textcheck import fits_review
+
     found = []
     record = None
     for source in order:
@@ -1950,7 +1964,10 @@ def _review_candidates(order, page, group_id, title, artist, lastfm_album=None, 
         elif source == "lastfm":
             text = clean_text((lastfm_album or {}).get("review"), 20000)
         elif source == "wikipedia":
-            text = wikipedia.summary(f"{title} {artist} album")
+            text = wikipedia.for_album(title, artist)
+        if text and not fits_review(text, title, artist):
+            logger.info("the %s review found for %s is about something else", source, title)
+            text = ""
         if text:
             found.append((source, text))
             if first_only:

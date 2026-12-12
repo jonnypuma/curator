@@ -365,6 +365,10 @@ def changes(kind, row, text, seasons=None):
         return {"changes": [], "notes": ["The .nfo could not be read"]}
     current = _current(kind, row or {}, seasons)
     defaults = season_defaults(row or {}) if kind == "season" else {}
+    if kind in {"movie", "show"} and not re.search(r"<year\b[^>]*>\s*\d", text or "", re.I):
+        defaults = {"year": parsed.get("year")}      # worked out from the date: the file has no year of its own
+    from curator.nfo_remove import removable
+
     found = []
     for key, label in _DIFF_FIELDS[kind]:
         stored = _cell(parsed.get(key))
@@ -377,7 +381,7 @@ def changes(kind, row, text, seasons=None):
         column = "name" if kind == "set" and key == "title" else _KEEP.get(key)
         item = {"label": label, "file": stored, "database": database}
         if column and row_id:
-            item.update({"field": column, "kind": kind, "id": row_id})
+            item.update({"field": column, "kind": kind, "id": row_id, "removable": removable(kind, column, database)})
         found.append(item)
     if kind == "show":
         found.extend(_season_plot_changes(parsed.get("season_plots") or {}, seasons, (row or {}).get("id")))
@@ -563,7 +567,7 @@ def _season_plot_changes(file_plots, seasons, show_id=None):
         if owners.get(number) and show_id:
             item.update({
                 "field": "plot", "kind": "season", "id": owners[number],
-                "from_kind": "show", "from_id": str(show_id),
+                "from_kind": "show", "from_id": str(show_id), "removable": True,
             })
         rows.append(item)
     return rows

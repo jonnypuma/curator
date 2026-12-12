@@ -39,7 +39,7 @@ def members(artist):
 
 
 def lead(artist):
-    """The member whose artwork and biography the collaboration uses: the one chosen, else the first credited."""
+    """The member whose artwork the collaboration uses: the one chosen, else the first credited."""
     found = members(artist)
     if not found:
         return None
@@ -199,6 +199,71 @@ def _as_list(value):
     return value or []
 
 
+def _names_the_credit(name, credit):
+    """"Bright Eyes & Her Space Holiday" names the two artists of "Bright Eyes vs. Her Space Holiday"."""
+    from resonance.fields import norm_name
+
+    def key(text):
+        return norm_name(re.sub(r"(?i)(?<![a-z])(?:and|vs|versus|x|with)(?![a-z])", " ", str(text or "")))
+
+    names = [key(item.get("name")) for item in credit]
+    return all(names) and key(name) in {"".join(names), "".join(names[::-1])}
+
+
+def is_the_pairing(name, path, albums):
+    """True when an artist entry is the collaboration its albums credit: Curator made it for that credit, or it and its
+    folder both carry the names of the credited artists. albums are rows with credit and credit_text."""
+    from resonance.fields import norm_name
+
+    folder = os.path.basename(str(path or "").rstrip("/\\"))
+    for album in albums or []:
+        credit = [item for item in _as_list(album.get("credit")) if isinstance(item, dict) and item.get("id")]
+        if len(credit) < 2 or not is_pairing(album.get("credit_text"), credit):
+            continue
+        if is_own_path(path):
+            return True
+        if norm_name(name) == norm_name(folder) and (
+                norm_name(name) == norm_name(album["credit_text"]) or _names_the_credit(name, credit)):
+            return True
+    return False
+
+
+def take_off_member_ids(artist_ids=None):
+    """A collaboration that carries the id of one of its artists loses it. Returns how many.
+
+    Applying a match used to store the first credited artist's id on the entry. It then passed for that artist: it had
+    the Duplicate pill, that artist's dates and links, and no members. A real artist's folder that only holds albums
+    made with others keeps its id, and so does a pairing that has an id of its own."""
+    scope = "" if artist_ids is None else "AND ar.id = ANY(%s::uuid[])"
+    params = () if artist_ids is None else ([str(item) for item in artist_ids],)
+    rows = db.fetchall(
+        "SELECT ar.id::text AS id, ar.name, ar.path, ar.musicbrainz_artist_id::text AS own, ar.locked_fields FROM artists ar "
+        f"WHERE ar.musicbrainz_artist_id IS NOT NULL AND NOT COALESCE(ar.locked, FALSE) {scope}", params)
+    if not rows:
+        return 0
+    crediting = {}
+    for album in db.fetchall("SELECT artist_id::text AS artist_id, credit, credit_text FROM albums WHERE credit <> '[]'::jsonb"):
+        for item in _as_list(album.get("credit")):
+            if isinstance(item, dict):
+                crediting.setdefault(str(item.get("id")), []).append(album)
+    taken = {}
+    for row in rows:
+        # An entry Curator made is judged by its own albums. A folder's album can be listed under another entry.
+        albums = [album for album in crediting.get(row["own"], []) if not is_own_path(row["path"]) or album["artist_id"] == row["id"]]
+        if is_the_pairing(row["name"], row["path"], albums):
+            taken[row["id"]] = (row["name"], set(row.get("locked_fields") or []))
+    done = 0
+    for artist_id, (name, kept) in taken.items():
+        if "musicbrainz_artist_id" in kept:
+            continue
+        blank = sorted(IDENTITY_FIELDS - {"type"} - kept)
+        db.execute(f"UPDATE artists SET {', '.join(f'{field} = NULL' for field in blank)}, discography = '[]'::jsonb, "
+                   "discography_fetched_at = NULL, updated_at = NOW() WHERE id = %s", (artist_id,))
+        logger.info("%s is a collaboration and no longer has the MusicBrainz id of one of its artists", name)
+        done += 1
+    return done
+
+
 def _foreign_own_id(artist_name, own_id, found):
     """True when the folder's own id is not one of its members and MusicBrainz knows that id under another name.
 
@@ -312,7 +377,34 @@ def refresh_albums(artist_ids=None):
             continue
         db.execute("UPDATE albums SET credit = %s::jsonb, credit_text = %s WHERE id = %s", (json.dumps(target), text, row["id"]))
         changed += 1
+    _fill_album_artists(artist_ids)
     return changed
+
+
+def _fill_album_artists(artist_ids=None):
+    """Fill a blank Album artists on the tracks of a collaboration album: every credited artist apart, "Biosphere; Sketch".
+
+    Picard does not write that tag unless a script tells it to. This is the library only; the file gets it the next
+    time the track is saved. A file that is read again is filled again at the end of the scan."""
+    scope = "" if artist_ids is None else "AND al.artist_id = ANY(%s::uuid[])"
+    params = () if artist_ids is None else ([str(item) for item in artist_ids],)
+    db.execute(
+        f"""
+        UPDATE tracks t
+        SET tags = t.tags || jsonb_build_object('albumartists', c.names)
+        FROM (
+            SELECT al.id, string_agg(btrim(e.item->>'name'), '; ' ORDER BY e.n) AS names
+            FROM albums al CROSS JOIN LATERAL jsonb_array_elements(al.credit) WITH ORDINALITY AS e(item, n)
+            WHERE al.credit <> '[]'::jsonb AND NOT COALESCE(al.locked, FALSE) {scope}
+            GROUP BY al.id
+            HAVING bool_and(COALESCE(btrim(e.item->>'name'), '') <> '')
+        ) c
+        WHERE t.album_id = c.id
+          AND COALESCE(btrim(t.tags->>'albumartists'), '') = ''
+          AND position(';' in COALESCE(t.tags->>'musicbrainz_albumartistid', '')) > 0
+        """,
+        params,
+    )
 
 
 _own_root = {}
@@ -662,11 +754,12 @@ def _refresh(artist_ids=None):
     """Work out the credit of every collaboration album and the members of every artist folder (or of those named).
     Returns how many rows changed.
 
-    A folder with an id of its own is not a collaboration, unless that id belongs to one of its members under another
-    name: then the id is taken off again, except on a locked artist or a locked id."""
+    An entry with an id of its own is not a collaboration. take_off_member_ids first removes an id that is really one of
+    its members', except on a locked artist or a locked id."""
     from resonance.fields import norm_name
 
     changed = refresh_albums(artist_ids)
+    changed += take_off_member_ids(artist_ids)
     if artist_ids is None and not _ids_restored():
         try:
             changed += restore_ids()
@@ -806,7 +899,7 @@ def page_facts(artist):
 
 
 def set_lead(artist_id, member_id):
-    """Choose which member's artwork and biography the collaboration uses."""
+    """Choose which member's artwork the collaboration uses."""
     from resonance.errors import AppError
 
     artist = db.fetchone("SELECT id, members, musicbrainz_artist_id FROM artists WHERE id = %s", (artist_id,))

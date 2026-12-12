@@ -2850,6 +2850,9 @@ def _save_one_season(job, show, show_id, season, folder, season_nfo, names, fold
         label = "Specials" if season == 0 else f"season {season}"
         verb = "Added" if inserted else "Updated"
         job.log(f"{verb} {label} from {os.path.basename(season_nfo)}")
+        if inserted:
+            # Only a .nfo, no episode files: nothing new to look at. An episode that arrives later is New itself.
+            store.mark("tv_seasons", [season_id], "PROCESSED")
     return season_id
 
 

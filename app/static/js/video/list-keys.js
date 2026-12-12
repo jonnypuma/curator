@@ -30,7 +30,7 @@ function videoUnscraped(row) {
 }
 
 function videoRowMatchesTier(row, tier) {
-    if (tier === "new") return row.status === "NEW" || !!row.has_new || ((row._kind === "show" || row._kind === "season") && row.new_count);
+    if (tier === "new") return (row.status === "NEW" && !isMissingRow(row)) || !!row.has_new || ((row._kind === "show" || row._kind === "season") && row.new_count);
     if (tier === "unscraped") return videoUnscraped(row);
     if (tier === "art") return videoMissingArt(row);
     if (tier === "meta") return videoMissingMeta(row);

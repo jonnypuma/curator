@@ -5,7 +5,36 @@ from resonance.errors import AppError
 from resonance.paths import atomic_write
 from resonance.settings import load as load_settings
 from resonance.sources import lrclib, lyrica
-from resonance.sources.client import host_down
+from resonance.sources.client import host_down, no_answer
+from resonance.tags import embedded_lyrics
+
+# How long a song for which nothing was found is left out of the batch download and the scan.
+RECHECK_DAYS = 30
+
+
+def _asking(mode):
+    """What a search asks now. After a change here (Lyrica set up, another source) a song is worth asking for again."""
+    return f"{mode} {lyrica.clean_sources(load_settings().get('lyrica_sources')) if lyrica.enabled() else '-'}"
+
+
+def _searched_lately(track, asking):
+    from datetime import datetime, timedelta, timezone
+
+    at = track.get("lyrics_checked_at")
+    return bool(at) and track.get("lyrics_checked_with") == asking and at > datetime.now(timezone.utc) - timedelta(days=RECHECK_DAYS)
+
+
+def _has_sidecar(track):
+    """Whether a .lrc or .txt lies beside the audio file. The folder decides, not what the last scan noted."""
+    from resonance.scanner import _lyrics_type
+
+    noted = track.get("lyrics_type") or "none"
+    on_disk = _lyrics_type(track["file_path"])
+    if on_disk == "none" and noted != "none" and not os.path.isfile(track["file_path"]):
+        return True          # the music folder cannot be reached: nothing can be said or saved
+    if on_disk != noted:
+        db.execute("UPDATE tracks SET lyrics_type = %s WHERE id = %s", (on_disk, track["id"]))
+    return on_disk != "none"
 
 
 def fetch_album(album_id, only_missing=False, on_progress=None):
@@ -23,20 +52,31 @@ def fetch_album(album_id, only_missing=False, on_progress=None):
     missing = 0
     unavailable = False
     from_lyrica = 0
+    recent = 0
+    asking = _asking(mode)
     total = len(tracks)
     for index, track in enumerate(tracks, start=1):
         if on_progress:
             on_progress(f"lyrics {index} of {total}: {track.get('title') or 'untitled'}")
         tags = track.get("tags") or {}
-        if only_missing and track.get("lyrics_type") in {"lrc", "txt"}:
-            skipped += 1
-            continue
+        if only_missing:
+            if _has_sidecar(track):
+                skipped += 1
+                continue
+            if _searched_lately(track, asking):
+                recent += 1
+                continue
+            inside = embedded_lyrics(track["file_path"])
+            if inside == "synced" or (inside and mode != "lrc"):
+                skipped += 1
+                continue
         if tags.get("_instrumental") is True or str(tags.get("_instrumental")).lower() == "true":
             skipped += 1
             continue
         track_artist = track.get("artist_name") or (artist["name"] if artist else "")
         # Lyrica first when it is set up; LRCLIB when Lyrica has nothing, or only plain text while synced is wanted.
         result = lyrica.fetch(track_artist, track.get("title")) if lyrica.enabled() else None
+        answered = not (lyrica.enabled() and lyrica.no_answer())
         if result and not _good_enough(result, mode):
             if on_progress:
                 on_progress(f"lyrics {index} of {total}: {track.get('title') or 'untitled'} (asking LRCLIB)")
@@ -49,6 +89,7 @@ def fetch_album(album_id, only_missing=False, on_progress=None):
                 track.get("album_name") or album["title"],
                 track.get("duration_seconds"),
             )
+            answered = answered and not no_answer()
             if not other and not result and host_down("https://lrclib.net/") and not lyrica.enabled():
                 unavailable = True
                 break
@@ -56,6 +97,8 @@ def fetch_album(album_id, only_missing=False, on_progress=None):
                 result = other
             elif result:
                 from_lyrica += 1
+        if answered and (not result or result.get("instrumental")):
+            db.execute("UPDATE tracks SET lyrics_checked_at = NOW(), lyrics_checked_with = %s WHERE id = %s", (asking, track["id"]))
         if not result or result.get("instrumental"):
             if result and result.get("instrumental"):
                 tags = dict(tags)
@@ -84,7 +127,7 @@ def fetch_album(album_id, only_missing=False, on_progress=None):
     if unavailable:
         missing = max(0, len(tracks) - written - skipped)
     return {"written": written, "skipped_instrumental": skipped, "missing": missing, "unavailable": unavailable,
-            "from_lyrica": from_lyrica}
+            "from_lyrica": from_lyrica, "recent": recent}
 
 
 def _good_enough(result, mode):
@@ -105,6 +148,8 @@ def download_summary(written, albums, counts):
         parts.append(f"{counts['from_lyrica']} from Lyrica")
     if counts.get("complete"):
         parts.append(f"{counts['complete']} {'album' if counts['complete'] == 1 else 'albums'} already had lyrics")
+    if counts.get("recent"):
+        parts.append(f"{counts['recent']} track{'s' if counts['recent'] != 1 else ''} skipped, not found less than {RECHECK_DAYS} days ago")
     if counts.get("failed"):
         parts.append(f"{counts['failed']} failed" + (" (LRCLIB could not be reached)" if counts.get("unreachable") else ""))
     return ", ".join(parts)
@@ -162,6 +207,7 @@ def start_download(album_ids=None, artist_ids=None):
                     result = fetch_album(album_id, only_missing=True)
                     written += int(result.get("written") or 0)
                     counts["missing"] += int(result.get("missing") or 0)
+                    counts["recent"] = counts.get("recent", 0) + int(result.get("recent") or 0)
                     counts["from_lyrica"] = counts.get("from_lyrica", 0) + int(result.get("from_lyrica") or 0)
                     if result.get("unavailable"):
                         counts["unreachable"] = True
@@ -171,6 +217,8 @@ def start_download(album_ids=None, artist_ids=None):
                         done.insert(0, f"Saved — {label} — {result['written']} lyrics, {result.get('missing') or 0} not found")
                     elif result.get("missing"):
                         done.insert(0, f"No lyrics — {label} — {result['missing']} not found")
+                    elif result.get("recent"):
+                        done.insert(0, f"Skipped — {label} — {result['recent']} not found less than {RECHECK_DAYS} days ago")
                     else:
                         counts["complete"] += 1
                         done.insert(0, f"Already complete — {label}")

@@ -157,6 +157,9 @@ async def _startup(loop):
 
             await run_in_threadpool(_music_scanner.fold_disc_albums)
             await run_in_threadpool(_collab.refresh_quietly)
+            from resonance import textcheck as _textcheck
+
+            _textcheck.start()
         except Exception:
             logger.exception("could not work out the collaboration folders at start-up")
         try:

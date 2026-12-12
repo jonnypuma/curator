@@ -289,6 +289,8 @@ _ALBUM_ARTIST_FIELDS = {
 
 
 def _nfo_change(label, file_value, database_value, kind, row_id, field, from_kind="", from_id=""):
+    from curator.nfo_remove import removable
+
     row = {
         "label": label,
         "file": file_value,
@@ -296,6 +298,7 @@ def _nfo_change(label, file_value, database_value, kind, row_id, field, from_kin
         "field": field,
         "kind": kind,
         "id": str(row_id or ""),
+        "removable": bool(row_id) and removable(kind, field, database_value),
     }
     if from_kind:
         row["from_kind"] = from_kind

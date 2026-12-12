@@ -37,7 +37,9 @@ def album(artist, title, year=None, active=None):
     artist's discography (an mw address), using the release year when several
     albums share a title. A general album search is only the fallback.
     """
+    from resonance.fields import title_without_type
     from resonance.settings import vlog
+    from resonance.textcheck import same_credit, same_title
 
     artist = str(artist or "").strip()
     title = str(title or "").strip()
@@ -58,6 +60,12 @@ def album(artist, title, year=None, active=None):
         return None
     parsed = parse_album(page, hit["url"])
     if not parsed.get("title") and not parsed.get("review") and not parsed.get("styles"):
+        return None
+    if not same_title(title_without_type(parsed.get("title") or hit.get("title") or title), title_without_type(title)):
+        logger.info("allmusic: %s is not %s, so it is not used", parsed.get("title") or hit.get("title"), title)
+        return None
+    if not same_credit(parsed.get("artist"), artist):
+        logger.info("allmusic: %s is by %s, not by %s, so it is not used", title, parsed.get("artist"), artist)
         return None
     vlog(logger, "allmusic album %s", parsed.get("url") or hit["url"])
     return parsed
@@ -117,6 +125,7 @@ def artist(name, active=None):
     the namesake whose AllMusic decades overlap that span.
     """
     from resonance.settings import vlog
+    from resonance.textcheck import same_name
 
     name = str(name or "").strip()
     if not name or not enabled():
@@ -133,6 +142,9 @@ def artist(name, active=None):
     if not page:
         return None
     parsed = parse_artist(page, hit["url"])
+    if not same_name(parsed.get("name") or hit.get("title") or name, name):
+        logger.info("allmusic: %s is not %s, so it is not used", parsed.get("name") or hit.get("title"), name)
+        return None
     if not parsed.get("styles") and not parsed.get("moods") and not parsed.get("biography"):
         return None
     vlog(logger, "allmusic artist %s", parsed.get("url") or hit["url"])

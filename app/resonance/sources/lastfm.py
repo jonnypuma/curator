@@ -48,6 +48,11 @@ def album_text(artist, title):
         {"method": "album.getinfo", "api_key": key, "artist": artist, "album": title, "autocorrect": "1", "format": "json"},
     )
     album = (data or {}).get("album") or {}
+    from resonance.fields import title_without_type
+    from resonance.textcheck import same_title
+
+    if album.get("name") and not same_title(title_without_type(album["name"]), title_without_type(title)):
+        return {}          # autocorrect went to another album
     wiki = album.get("wiki") or {}
     review = formatted_bio(wiki.get("content") or wiki.get("summary") or "")
     return {"review": review or None, "tags": tag_names(album.get("tags"))}

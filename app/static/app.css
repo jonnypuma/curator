@@ -2895,8 +2895,9 @@ button.nfo-link.stale:hover:not(:disabled), button.chip.stale:hover:not(:disable
 .chip.missing { cursor: default; }
 .nfo-note { display: block; border-radius: 8px; padding: 6px 10px; margin: 0 16px 8px; font-size: 0.75rem; white-space: normal; }
 .nfo-diff { margin: 0 0 12px; font-size: 0.8rem; }
-.nfo-diff-head, .nfo-diff-row { display: grid; grid-template-columns: auto 9rem minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 4px 0; align-items: start; }
+.nfo-diff-head, .nfo-diff-row { display: grid; grid-template-columns: 10.5rem 9rem minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 4px 0; align-items: start; }
 .nfo-keep { white-space: nowrap; }
+.nfo-diff-row .nfo-diff-actions { display: flex; align-items: center; gap: 6px; white-space: normal; }
 .nfo-diff-head { color: var(--text-muted); font-size: 0.72rem; font-weight: 700; }
 .nfo-diff-row { border-top: 1px solid var(--border); }
 .nfo-diff-row span { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }

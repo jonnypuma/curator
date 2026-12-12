@@ -22,7 +22,7 @@ function artistCollabHtml(artist) {
             ? `<div class="collab-line"><span class="muted">Its albums in other folders</span> ${collabAlbumChips(artist.elsewhere)}</div>`
             : "";
         return `<div class="collab-line"><span class="muted">Collaboration of</span> ${names}
-            <label class="muted collab-lead" title="MusicBrainz has no artist for this pairing, so the artwork and the biography are looked up for one of its members.">Artwork and biography from
+            <label class="muted collab-lead" title="MusicBrainz has no artist for this pairing, so the artwork is looked up for one of its members. The biography is made of those of all members.">Artwork from
                 <select data-action-change="collab-lead">${options}</select></label></div>${elsewhere}`;
     }
     const others = artist.with_others || [];

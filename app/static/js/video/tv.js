@@ -385,6 +385,15 @@ function tvEpisodeKept(detail, season, episode) {
     return rowMatchesFilters(view, state.video.tvFilters || {});
 }
 
+// Is this season picked under the filters that are on? When it holds a picked episode, and under New alone also when
+// the season itself is New and its episodes are not (store.tv_selection does the same for shows not opened yet).
+function tvSeasonKept(detail, season) {
+    if (!tvFiltersOn()) return true;
+    if ((detail.episodes || []).some((episode) => String(episode.season_id) === String(season.id) && tvEpisodeKept(detail, season, episode))) return true;
+    if (tvColumnFiltersOn() || tvRibbonKeys().join() !== "new") return false;
+    return season.status === "NEW" && !isMissingRow({ ...season, _kind: "season" });
+}
+
 function tvShowIdFor(kind, id) {
     if (kind === "show") return id;
     const row = (state.video.rows || []).find((item) => item._kind === kind && item.id === id);
@@ -405,15 +414,12 @@ function applyTvChildChecks(kind, id, on) {
         : (detail.seasons || []);
     // Ticking picks only the episodes that are on disk and pass the filters that are on; a season is picked
     // when it has one (or when nothing is filtered). Un-ticking clears everything.
-    const filtered = on && tvFiltersOn();
     seasons.forEach((season) => {
-        let any = false;
         (detail.episodes || []).filter((episode) => String(episode.season_id) === String(season.id)).forEach((episode) => {
             const keep = !on || tvEpisodeKept(detail, season, episode);
             setTvChecked("episode", episode.id, on ? keep : false);
-            if (keep) any = true;
         });
-        if (kind === "show") setTvChecked("season", season.id, on ? (!filtered || any) : false);
+        if (kind === "show") setTvChecked("season", season.id, on ? tvSeasonKept(detail, season) : false);
     });
 }
 

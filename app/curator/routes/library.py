@@ -460,6 +460,23 @@ def keep_nfo_field(body: KeepNfoBody):
     return {"ok": True}
 
 
+@router.post("/nfo/remove")
+def remove_nfo_field(body: KeepNfoBody):
+    """Empty one field in the library and take its tags out of the .nfo. The rest of the file stays as it is."""
+    from curator import nfo_remove
+
+    try:
+        if body.kind in {"album", "artist"}:
+            return nfo_remove.remove_music(body.kind, _uuid(body.id), body.field, body.from_kind,
+                                           _uuid(body.from_id) if body.from_id else "")
+        if body.kind not in {"movie", "show", "season", "episode", "set"}:
+            raise AppError("Unknown item", 404)
+        nfo_remove.remove_video(body.kind, _nfo_row(body.kind, body.id), body.field)
+    except OSError as exc:
+        raise AppError(f"Could not write the .nfo: {exc}", 500) from exc
+    return {"ok": True}
+
+
 def _nfo_row(kind, item_id):
     tables = {
         "movie": "movies", "show": "tv_shows", "season": "tv_seasons",

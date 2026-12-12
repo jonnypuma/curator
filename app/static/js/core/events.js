@@ -561,6 +561,7 @@ async function onClick(event) {
     if (name === "nfo-copy") return runAction(copyOpenNfo);
     if (name === "nfo-write") return runAction(writeOpenNfo);
     if (name === "nfo-keep-field") return runAction(() => keepNfoField(action), "Keeping the .nfo value…");
+    if (name === "nfo-remove-field") return removeNfoField(action);
     if (name === "view-chip") return openChipZoom(action.dataset.subject, action.dataset.focus);
     if (name === "palette-pick") return runPalette(action.dataset.kind, action.dataset.id);
     if (name === "undo-snack") {
