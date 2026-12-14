@@ -62,8 +62,17 @@ async def artwork_many(action: str, body: dict | None = JsonBody):
     ids = [str(item) for item in ((body or {}).get("ids") or [])][:100]
 
     def work():
+        from curator.video import work_track
+
         if not ids:
             raise AppError("Tick at least one image", 400)
+        if action not in ("select", "remove"):         # a ban only writes rows
+            return act()
+        verb = "Saving" if action == "select" else "Removing"
+        with work_track.job("artwork-many", f"{verb} {len(ids)} pictures", len(ids)):
+            return act()
+
+    def act():
         if action == "select":
             return cleaned(artwork_bulk.select_many(ids))
         if action == "remove":
@@ -102,7 +111,13 @@ async def additional_artwork_info():
 
 @router.post("/api/artwork/additional/purge")
 async def purge_additional_artwork():
-    return await run(artwork.purge_additional)
+    from curator.video import work_track
+
+    def work():
+        with work_track.job("storage-purge", "Removing additional artwork", 1, least=1):
+            return artwork.purge_additional()
+
+    return await run(work)
 
 
 @router.get("/api/artwork/{art_id}/preview")

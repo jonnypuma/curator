@@ -119,10 +119,19 @@ async def storage_info():
 
 @router.post("/api/storage/purge/{folder}")
 async def storage_purge(folder: str):
+    from curator.video import work_track
+
+    def purge(name, fn):
+        def work():
+            with work_track.job("storage-purge", name, 1, least=1):
+                return fn()
+
+        return work
+
     if folder == "data":
-        return await run(artwork.purge_additional)
+        return await run(purge("Removing additional artwork", artwork.purge_additional))
     if folder == "cache":
-        return await run(storage.purge_cache)
+        return await run(purge("Emptying the cache folder", storage.purge_cache))
     raise AppError("Unknown folder", 404)
 
 

@@ -947,6 +947,10 @@ async function onClick(event) {
 }
 
 function onChange(event) {
+    if (event.target.dataset.orphanPick && typeof onOrphanPick === "function") {
+        onOrphanPick(event.target);
+        return;
+    }
     if (event.target.id === "kodi-sources-file") {
         runAction(() => readKodiSources(event.target), "Reading sources.xml…");
         return;

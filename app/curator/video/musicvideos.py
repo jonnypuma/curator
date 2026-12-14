@@ -314,7 +314,14 @@ def write_all(ids=None, overwrite=True):
         "FROM music_videos WHERE NOT locked" + (" AND id = ANY(%s::uuid[])" if ids else ""),
         (list(ids),) if ids else (),
     )
-    return sum(1 for row in rows if write_nfo(dict(row), overwrite=overwrite))
+    from curator.video.work_track import job, step
+
+    written = 0
+    with job("nfo-write", f"Writing .nfo files for {len(rows)} music videos", len(rows)):
+        for row in rows:
+            step()
+            written += 1 if write_nfo(dict(row), overwrite=overwrite) else 0
+    return written
 
 
 # Editing one music video, its picture, delete, and looking up what is blank.
@@ -395,8 +402,11 @@ def delete(ids):
 
     from curator.video import delete as video_delete
 
+    from curator.video.work_track import step
+
     deleted, errors, folders_changed = [], [], set()
     for item_id in ids or []:
+        step()
         try:
             row = _row(item_id)
             if os.path.exists(row["path"]):
@@ -545,8 +555,11 @@ def rename(ids):
     from curator import notify
     from resonance import history
 
+    from curator.video.work_track import step
+
     renamed, errors, folders = [], [], set()
     for entry in rename_plan(ids):
+        step()
         if entry["error"]:
             errors.append(f"{os.path.basename(entry['from'])}: {entry['error']}")
             continue

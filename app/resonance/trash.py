@@ -243,8 +243,9 @@ def items():
     return found
 
 
-def restore(ids):
-    """Move items back where they were. Returns (restored paths, errors). An item whose place is taken stays."""
+def restore(ids, progress=None):
+    """Move items back where they were. Returns (restored paths, errors). An item whose place is taken stays.
+    progress(done) is called after each item."""
     from resonance import db
 
     restored, errors = [], []
@@ -255,6 +256,8 @@ def restore(ids):
         if item_id in seen:
             continue
         seen.add(item_id)
+        if progress:
+            progress(len(seen))
         row = db.fetchone("SELECT * FROM trash_items WHERE id = %s", (str(item_id),))
         if not row:
             continue
@@ -301,8 +304,9 @@ def _sidecars_of(row):
     return [item["id"] for item in rows if item["original_path"][len(stem):len(stem) + 1] in (".", "-")]
 
 
-def delete(ids=None):
-    """Delete items for good: these ids, or everything when ids is None. Returns how many went."""
+def delete(ids=None, progress=None):
+    """Delete items for good: these ids, or everything when ids is None. Returns how many went.
+    progress(done) is called after each item."""
     from resonance import db
 
     if ids is None:
@@ -311,7 +315,9 @@ def delete(ids=None):
         wanted = [str(item) for item in ids or []]
         rows = db.fetchall("SELECT * FROM trash_items WHERE id::text = ANY(%s)", (wanted,)) if wanted else []
     gone = 0
-    for row in rows:
+    for done, row in enumerate(rows, 1):
+        if progress:
+            progress(done)
         held = row["trash_path"]
         if not in_bin(held, row.get("root")):
             logger.error("recycle bin: %r is not inside a recycle bin folder, so it was not deleted", held)
@@ -365,15 +371,116 @@ def purge_expired():
         rows = db.fetchall("SELECT id::text AS id FROM trash_items WHERE deleted_at < %s", (cutoff,))
         if not rows:
             return 0
+        from curator.video import work_track
         from resonance import history
 
-        with history.why(f"In the recycle bin longer than {days} days"):
-            return delete([row["id"] for row in rows])
+        title = f"Deleting what was in the recycle bin longer than {days} days"
+        track = work_track.Tracked("trash-purge", title, len(rows))
+        try:
+            with history.why(f"In the recycle bin longer than {days} days"):
+                gone = delete([row["id"] for row in rows], lambda done: track.update(done, f"{title} ({done}/{len(rows)})"))
+        except Exception as exc:
+            track.finish("failed", f"{title}: {exc}")
+            raise
+        track.finish("completed", f"Deleted {_items(gone)} for good: in the recycle bin longer than {days} days", gone)
+        return gone
     except Exception:
         logger.exception("could not empty old items from the recycle bin")
         return 0
     finally:
         _lock.release()
+
+
+def _items(count):
+    return f"{count} item{'' if count == 1 else 's'}"
+
+
+# Restore, Delete and Empty run in the background as a job in the Jobs panel: emptying a large bin takes long, and a
+# request that waits for it gets no answer. One runs at a time; the recycle bin window asks work_state() how it went.
+WORK_TITLES = {"empty": "Emptying the recycle bin", "delete": "Deleting from the recycle bin for good",
+               "restore": "Restoring from the recycle bin"}
+_work_lock = threading.Lock()
+_work = {"status": "idle", "job": 0}
+
+
+def work_state():
+    with _work_lock:
+        return dict(_work)
+
+
+def start_work(action, ids=None):
+    """Start a restore, delete or empty in the background. Returns {"job": number, "total": items}."""
+    from resonance import db
+    from resonance.errors import AppError
+
+    if action not in WORK_TITLES:
+        raise AppError(f"Unknown recycle bin action: {action}", 400)
+    if action == "empty":
+        row = db.fetchone("SELECT COUNT(*) AS n FROM trash_items")
+        ids, total = None, int((row or {}).get("n") or 0)
+    else:
+        ids = [str(item) for item in ids or []]
+        total = len(ids)
+    with _work_lock:
+        if _work.get("status") == "running":
+            raise AppError("The recycle bin is still busy with the last job (see Jobs). Try again when it is done.", 409)
+        job = int(_work.get("job") or 0) + 1
+        _work.clear()
+        _work.update(status="running", job=job, action=action, processed=0, total=total,
+                     message=WORK_TITLES[action], result=None)
+    threading.Thread(target=_run_work, args=(job, action, ids), name="recycle-bin-job", daemon=True).start()
+    return {"job": job, "total": total}
+
+
+def _run_work(job, action, ids):
+    from curator.video import work_track
+    from resonance import db
+
+    title = WORK_TITLES[action]
+    track = work_track.Tracked(f"trash-{action}", title, _work["total"])
+
+    def progress(done):
+        with _work_lock:
+            _work["processed"] = done
+            _work["total"] = total = max(int(_work["total"] or 0), done)
+            _work["message"] = f"{title} ({done}/{total})"
+            text = _work["message"]
+        track.update(done, text)
+
+    try:
+        with _lock:                     # the timer's purge of old items waits for this
+            if action == "restore":
+                restored, errors = restore(ids, progress)
+                queued = 0
+                if restored:
+                    try:
+                        from curator import ingest
+
+                        queued = ingest.queue_restored(restored)
+                    except Exception as exc:
+                        errors = [*errors, f"Restored, but the scan was not started: {exc}"]
+                result = {"restored": restored, "errors": errors, "queued": queued}
+                message = f"Restored {_items(len(restored))}" + (f", {len(errors)} not" if errors else "")
+            else:
+                deleted = delete(ids, progress)
+                if ids is None:
+                    left = []
+                    stuck = int((db.fetchone("SELECT COUNT(*) AS n FROM trash_items") or {}).get("n") or 0)
+                else:
+                    left = [row["id"] for row in db.fetchall(
+                        "SELECT id::text AS id FROM trash_items WHERE id::text = ANY(%s)", (ids,))] if deleted < len(ids) else []
+                    stuck = len(left)
+                result = {"deleted": deleted, "left": left}
+                message = f"Deleted {_items(deleted)} for good" + (f"; {_items(stuck)} could not be deleted" if stuck else "")
+        status = "done"
+    except Exception as exc:
+        logger.exception("recycle bin job failed")
+        result, message, status = None, f"{title}: {exc}", "failed"
+    with _work_lock:
+        if _work.get("job") == job:
+            _work.update(status=status, message=message, result=result)
+        processed = _work.get("processed", 0)
+    track.finish("completed" if status == "done" else "failed", message, processed)
 
 
 _timer = {"thread": None}

@@ -2512,7 +2512,10 @@ def batch_edit_albums(ids, fields):
         raise AppError("Nothing to save", 400)
     updated = skipped = nfo_errors = 0
     previous = {}
+    from curator.video.work_track import step
+
     for album_id in [str(require_uuid(item)) for item in ids or []]:
+        step()
         row = db.fetchone("SELECT * FROM albums WHERE id = %s", (album_id,))
         if not row or row["locked"]:
             skipped += 1
@@ -2671,7 +2674,10 @@ def rewrite_nfos(album_ids):
     written_ids = []
     skipped = []
     errors = []
+    from curator.video.work_track import step
+
     for album_id in ids:
+        step()
         album = db.fetchone("SELECT id, title, path FROM albums WHERE id = %s", (album_id,))
         if not album:
             errors.append(f"{album_id} was not found")
@@ -2791,8 +2797,11 @@ def delete_albums_from_disk(ids):
     """Delete album folders from disk and drop those albums from the index."""
     from resonance.upgrade import discard
 
+    from curator.video.work_track import step
+
     deleted, errors, peers, track_ids = [], [], [], []
     for item in ids or []:
+        step()
         try:
             result = discard(require_uuid(item), "Album deleted from disk by hand")
             deleted.append(result.get("deleted") or str(item))
@@ -2812,8 +2821,11 @@ def delete_artists_from_disk(ids):
     from resonance.upgrade import discard
 
     deleted, errors, peers, track_ids = [], [], [], []
+    from curator.video.work_track import step
+
     roots = music_roots()
     for item in ids or []:
+        step()
         artist_id = require_uuid(item)
         artist = db.fetchone("SELECT * FROM artists WHERE id = %s", (artist_id,))
         if not artist:

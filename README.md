@@ -201,7 +201,7 @@ A show or season folder with no episode files is not probed for episodes. A new 
 
 **Clean artwork during a scan** (Settings, Movies and TV shows, under During a scan; off by default) runs Clean artwork as a scan stage, after the metadata and artwork lookup and before the .nfo files, for the ticked types (Fanart; Character art for shows; Extra fanart), with *Only pictures with a title or logo on them*. An incremental scan does the items it added or read again, a full or deep scan every item in the scanned folders; an item whose fanart was already picked or cleaned is skipped unless Extra fanart is ticked. The scan's progress shows a Clean artwork step, and the players get the new pictures through *Update client libraries for items with updated artwork*, which now also makes Kodi drop its cached copy of a changed picture.
 
-**Jobs, Recent.** Under Running and Waiting, the Jobs panel lists the last 30 finished jobs of every kind (file jobs such as Clean artwork, rename and integrity checks, scans, scrapes and background jobs), newest first, with Done, Failed or Stopped, when it ended, the movies, shows or episodes it worked on (the first 25 are kept, with the count) and its summary. A Kodi library update names what it scanned in its last line. **Log** opens the full log of a file job, a background job or a music scan, with Copy; movie and TV scans and scrapes keep theirs in Scan history. The last 300 file jobs are kept.
+**Jobs, Recent.** Under Running and Waiting, the Jobs panel lists the last 30 finished jobs of every kind (file jobs such as Clean artwork, rename and integrity checks, scans, scrapes and background jobs), newest first, with Done, Failed or Stopped, when it ended, the movies, shows or episodes it worked on (the first 25 are kept, with the count) and its summary. A Kodi library update names what it scanned in its last line. **Log** opens the full log of a file job, a background job or a music scan, with Copy; movie and TV scans and scrapes keep theirs in Scan history. The last 300 file jobs are kept. Actions on a selection of several items that write files or the library also show as a job with a count while they work: Write .nfo, Batch edit, Remove from library, Update media info, Delete from disk (music and music videos), Rename music videos, track edits, combining album folders, merging artists, saving or removing several pictures, and emptying the storage folders. A tag change that rewrites .nfo files shows as Write .nfo.
 
 **After an update** an open Curator page keeps running the scripts it was loaded with. When the page sees that the running Curator is a newer build, it shows *Curator was updated while this page was open* with **Reload** (and **Later**).
 
@@ -611,7 +611,7 @@ shown shows. Movie sets, Music (one row per album) and Music videos export the s
 
 **Disk space** in Library analytics shows each library folder's drive: free space, what the library holds there, and
 other files. Curator measures each folder once a day, so a growth line for library size and free space fills in over
-time. It also shows the recycle bin's size. In the recycle bin window you can search, pick a type, sort by name, type, reason, date or size, tick several items (or all that are shown) and restore or delete them together. The Why column says what deleted each item, for example Bulk duplicate cleanup or Deleted from disk by hand. Settings, General can warn when a drive is under a free space limit and
+time. It also shows the recycle bin's size. In the recycle bin window you can search, pick a type, sort by name, type, reason, date or size, tick several items (or all that are shown) and restore or delete them together. Restore, Delete and Empty run as a job with progress in the Jobs panel, so you can close the window while a large bin empties. The Why column says what deleted each item, for example Bulk duplicate cleanup or Deleted from disk by hand. Settings, General can warn when a drive is under a free space limit and
 delete the oldest recycle bin items on it first. **Could be freed** lists the duplicate, upgrade and extra episode copies, the folders that hold most of them,
 and the biggest copies, with Delete (to the recycle bin).
 
@@ -621,7 +621,8 @@ and the biggest copies, with Delete (to the recycle bin).
 not use, library files in an app's folder that the app does not know, and app records whose file is gone. It also walks
 the library folders for stray files nothing lists. Delete uses the library delete (the recycle bin, then a rescan in the
 app). A file that is the only copy of its title is never offered for Delete, because the app not using it does not mean nobody needs it: it gets **Rescan in** the app instead. A missing file gets **Rescan in** the app. When most of an app's files look missing, the report warns that the path
-mappings are probably wrong. **Test connections** asks each app the same questions and says what came back.
+mappings are probably wrong. **Test connections** asks each app the same questions and says what came back. Tick boxes
+choose what **Check now** covers: Radarr, Sonarr, Lidarr (or All of them) and Stray files.
 
 **Kodi** at the bottom of the same window compares Kodi's movies and episodes with the library, file by file, through the
 Kodi path rows (Settings, Integrations): entries whose file is gone (**Clean the Kodi video library**), library files

@@ -48,7 +48,15 @@ async def bulk_tracks(body: dict | None = JsonBody):
     payload = body_dict(body)
     raw_fields = payload.get("fields")
     fields = raw_fields if isinstance(raw_fields, dict) else payload
-    return await run(lambda: cleaned(library.update_tracks(payload.get("track_ids") or [], fields, payload.get("numbers"))))
+    ids = payload.get("track_ids") or []
+
+    def work():
+        from curator.video import work_track
+
+        with work_track.job("track-edit", f"Saving {len(ids)} tracks", len(ids)):
+            return cleaned(library.update_tracks(ids, fields, payload.get("numbers")))
+
+    return await run(work)
 
 
 @router.put("/api/tracks/{track_id}")
@@ -379,9 +387,12 @@ async def combine_split_album(body: dict | None = JsonBody):
     def work():
         from resonance import split_albums as split
 
+        from curator.video import work_track
+
         checked = [str(library.require_uuid(item)) for item in ids]
         keep = str(library.require_uuid(payload["keep_id"])) if payload.get("keep_id") else None
-        return cleaned(split.combine(checked, keep))
+        with work_track.job("album-combine", f"Combining {len(checked)} album folders", 1, least=1):
+            return cleaned(split.combine(checked, keep))
 
     return await run(work)
 
@@ -446,7 +457,13 @@ async def merge_artist(artist_id: str, body: dict | None = JsonBody):
         choices = {}
 
     def work():
+        from curator.video import work_track
+
         library.require_uuid(artist_id)
+        with work_track.job("artist-merge", "Merging two artists", 1, least=1):
+            return merge()
+
+    def merge():
         return cleaned(library.merge_artists(
             payload.get("keep_id") or artist_id,
             payload.get("drop_id"),

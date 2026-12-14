@@ -61,7 +61,11 @@ def musicvideos_delete(body: MusicVideoIds):
     from curator.routes.scrape import _uuid
     from curator.video import musicvideos
 
-    return musicvideos.delete([str(_uuid(item)) for item in body.ids])
+    from curator.video import work_track
+
+    ids = [str(_uuid(item)) for item in body.ids]
+    with work_track.job("musicvideo-delete", f"Deleting {len(ids)} music videos from disk", len(ids)):
+        return musicvideos.delete(ids)
 
 
 @router.post("/musicvideos/remove")
@@ -147,7 +151,10 @@ def musicvideos_rename(body: MusicVideoRename):
     ids = [str(_uuid(item)) for item in body.ids]
     if body.preview:
         return {"plan": musicvideos.rename_plan(ids)}
-    return musicvideos.rename(ids)
+    from curator.video import work_track
+
+    with work_track.job("musicvideo-rename", f"Renaming {len(ids)} music videos", len(ids)):
+        return musicvideos.rename(ids)
 
 
 @router.post("/musicvideos/lookup")

@@ -6,6 +6,11 @@ from curator import arr_orphans
 router = APIRouter()
 
 
+class ScanBody(BaseModel):
+    apps: list[str] | None = None       # None: Radarr, Sonarr and Lidarr
+    stray: bool = True
+
+
 class DiscardBody(BaseModel):
     path: str
     app: str = ""
@@ -32,8 +37,9 @@ def orphan_test():
 
 
 @router.post("/arr-orphans/scan")
-def orphan_scan():
-    return {"started": arr_orphans.start()}
+def orphan_scan(body: ScanBody | None = None):
+    body = body or ScanBody()
+    return {"started": arr_orphans.start(body.apps, body.stray)}
 
 
 @router.post("/arr-orphans/discard")

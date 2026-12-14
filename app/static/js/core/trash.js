@@ -5,6 +5,26 @@ async function openTrash() {
     if (!modal) return;
     modal.classList.remove("hidden");
     await loadTrash();
+    followTrashWork();
+}
+
+// A job started before the window was opened (or before the page was reloaded): show it, and read the bin when it ends.
+async function followTrashWork() {
+    if (state.trashBusy) return;
+    let work = await api("/api/v1/trash/work").catch(() => null);
+    if (!work || work.status !== "running") return;
+    try {
+        while (work && work.status === "running") {
+            state.trashBusy = work;
+            paintTrashBusy();
+            await new Promise((done) => setTimeout(done, TRASH_POLL_MS));
+            work = await api("/api/v1/trash/work").catch(() => null);
+        }
+    } finally {
+        state.trashBusy = null;
+        paintTrashBusy();
+    }
+    await loadTrash();
 }
 
 async function loadTrash() {
@@ -86,7 +106,7 @@ function renderTrash() {
         summary.textContent = items.length ? `${items.length} item${items.length === 1 ? "" : "s"}, ${fmtSize(size)}. ${when}` : when;
     }
     const empty = document.getElementById("trash-empty");
-    if (empty) empty.disabled = !items.length;
+    if (empty) empty.disabled = !items.length || !!state.trashBusy;
     const shown = trashShown();
     if (summary && items.length && shown.length !== items.length) {
         const part = shown.reduce((total, item) => total + (Number(item.size_bytes) || 0), 0);
@@ -178,9 +198,46 @@ function dropTrashRows(ids) {
     renderTrash();
 }
 
+// Restore, Delete and Empty run on the server as a job (the Jobs panel shows it); this follows it to its answer and
+// shows its progress in the window. Closing the window does not stop it.
+const TRASH_POLL_MS = 1000;
+
+async function trashJob(path, body) {
+    const start = await api(path, { method: "POST", body });
+    state.trashBusy = start;
+    paintTrashBusy();
+    try {
+        for (;;) {
+            const work = await api("/api/v1/trash/work");
+            if (Number(work.job) > Number(start.job)) return {};
+            if (Number(work.job) === Number(start.job) && work.status !== "running") {
+                if (work.status === "failed") throw new Error(work.message || "The recycle bin job failed.");
+                return work.result || {};
+            }
+            state.trashBusy = work;
+            paintTrashBusy();
+            await new Promise((done) => setTimeout(done, TRASH_POLL_MS));
+        }
+    } finally {
+        state.trashBusy = null;
+        paintTrashBusy();
+    }
+}
+
+function paintTrashBusy() {
+    const line = document.getElementById("trash-busy");
+    const work = state.trashBusy;
+    if (line) {
+        line.classList.toggle("hidden", !work);
+        line.textContent = work ? `${work.message || "Working"}… It runs as a job: you can close this window and follow it in Jobs.` : "";
+    }
+    const empty = document.getElementById("trash-empty");
+    if (empty) empty.disabled = !!work || !trashItems().length;
+}
+
 async function restoreTrash(ids) {
     const wanted = trashItems().filter((item) => ids.includes(item.id));
-    const data = await api("/api/v1/trash/restore", { method: "POST", body: { ids } });
+    const data = await trashJob("/api/v1/trash/restore", { ids });
     const restored = data.restored || [];
     const errors = data.errors || [];
     if (restored.length) {
@@ -193,7 +250,7 @@ async function restoreTrash(ids) {
 }
 
 async function deleteTrash(ids) {
-    const data = await api("/api/v1/trash/delete", { method: "POST", body: { ids } });
+    const data = await trashJob("/api/v1/trash/delete", { ids });
     const left = new Set(data.left || []);
     if (left.size) notify(`${left.size} item${left.size === 1 ? "" : "s"} could not be deleted and stay in the recycle bin.`, "warning");
     else if (ids.length > 1) notify(`Deleted ${data.deleted || 0} items for good.`, "info");
@@ -222,7 +279,7 @@ function emptyTrashAsk() {
         `${count} item${count === 1 ? "" : "s"} will be deleted from disk for good. This cannot be undone.`,
         "Empty recycle bin",
         async () => {
-            const data = await api("/api/v1/trash/empty", { method: "POST", body: {} });
+            const data = await trashJob("/api/v1/trash/empty", {});
             notify(`Deleted ${data.deleted || 0} item${data.deleted === 1 ? "" : "s"} for good.`, "info");
             await loadTrash();
         },

@@ -9,8 +9,49 @@ const ORPHAN_TYPES = {
 
 state.orphans = { data: null, timer: 0 };
 
+const ORPHAN_APPS = ["Radarr", "Sonarr", "Lidarr"];
+
+// What Check now covers: the apps ticked and Stray files. Kept in the browser for the next time.
+function orphanPicks() {
+    try {
+        const saved = JSON.parse(localStorage.getItem("curator.orphanPicks") || "null");
+        if (saved && Array.isArray(saved.apps)) {
+            return { apps: ORPHAN_APPS.filter((app) => saved.apps.includes(app)), stray: saved.stray !== false };
+        }
+    } catch (error) { /* private window or old value */ }
+    return { apps: [...ORPHAN_APPS], stray: true };
+}
+
+function paintOrphanPicks(picks) {
+    const host = document.getElementById("orphans-picks");
+    if (!host) return;
+    host.querySelectorAll("[data-orphan-pick]").forEach((box) => {
+        const key = box.dataset.orphanPick;
+        if (key === "all") {
+            box.checked = picks.apps.length === ORPHAN_APPS.length;
+            box.indeterminate = picks.apps.length > 0 && picks.apps.length < ORPHAN_APPS.length;
+        } else if (key === "stray") box.checked = picks.stray;
+        else box.checked = picks.apps.includes(key);
+    });
+    const button = document.getElementById("orphans-scan");
+    const running = (state.orphans.data || {}).status === "running";
+    if (button) button.disabled = running || (!picks.apps.length && !picks.stray);
+}
+
+// A tick box changed: All ticks or clears the three apps; Stray files stands on its own.
+function onOrphanPick(box) {
+    const picks = orphanPicks();
+    const key = box.dataset.orphanPick;
+    if (key === "all") picks.apps = box.checked ? [...ORPHAN_APPS] : [];
+    else if (key === "stray") picks.stray = box.checked;
+    else picks.apps = ORPHAN_APPS.filter((app) => (app === key ? box.checked : picks.apps.includes(app)));
+    try { localStorage.setItem("curator.orphanPicks", JSON.stringify(picks)); } catch (error) { /* private window */ }
+    paintOrphanPicks(picks);
+}
+
 async function openOrphans() {
     document.getElementById("orphans-modal").classList.remove("hidden");
+    paintOrphanPicks(orphanPicks());
     await loadOrphans();
     loadKodiReport().catch(() => {});
 }
@@ -26,7 +67,12 @@ async function loadOrphans() {
 }
 
 async function scanOrphans() {
-    await api("/api/v1/arr-orphans/scan", { method: "POST", body: {} });
+    const picks = orphanPicks();
+    if (!picks.apps.length && !picks.stray) {
+        notify("Choose Radarr, Sonarr, Lidarr or Stray files to check.", "warning");
+        return;
+    }
+    await api("/api/v1/arr-orphans/scan", { method: "POST", body: { apps: picks.apps, stray: picks.stray } });
     await loadOrphans();
 }
 
@@ -59,7 +105,8 @@ function renderOrphans() {
     const button = document.getElementById("orphans-scan");
     const running = data.status === "running";
     if (button) {
-        button.disabled = running;
+        const picks = orphanPicks();
+        button.disabled = running || (!picks.apps.length && !picks.stray);
         button.textContent = data.result ? "Check again" : "Check now";
     }
     if (status) {
@@ -70,10 +117,12 @@ function renderOrphans() {
     }
     const report = data.result;
     if (!report) {
-        host.innerHTML = `<p class="muted">Check now reads every movie in Radarr, series in Sonarr and artist in Lidarr, compares their file lists with the library, and walks the library folders for stray files.</p>`;
+        host.innerHTML = `<p class="muted">Check now reads every movie in Radarr, series in Sonarr and artist in Lidarr that is ticked, compares their file lists with the library, and walks the library folders for stray files when Stray files is ticked.</p>`;
         return;
     }
-    const warnings = (report.warnings || []).map((line) => `<p class="danger-warn">${escapeHtml(line)}</p>`).join("");
+    const covered = [...(report.apps || ORPHAN_APPS), ...(report.stray === false ? [] : ["stray files"])];
+    const scope = `<p class="muted">Checked: ${escapeHtml(covered.join(", ") || "nothing")}.</p>`;
+    const warnings = scope + (report.warnings || []).map((line) => `<p class="danger-warn">${escapeHtml(line)}</p>`).join("");
     const items = report.items || [];
     if (!items.length) {
         host.innerHTML = `${warnings}<p class="muted">Nothing to report.</p>`;

@@ -31,8 +31,11 @@ function jobLane(entry) {
     return "Job";
 }
 
+// Work jobs that delete, move or rename files show in the Files lane.
+const FILE_KINDS = new Set(["music-delete", "musicvideo-delete", "musicvideo-rename", "album-combine", "artist-merge", "storage-purge"]);
+
 function isArrKind(kind) {
-    return /^(lidarr|radarr|sonarr)/.test(String(kind || ""));
+    return /^(lidarr|radarr|sonarr)/.test(String(kind || "")) || kind === "arr-orphans";
 }
 
 function renderJobs(data) {
@@ -115,7 +118,7 @@ function renderJobs(data) {
     (data.work || []).forEach((job, index) => {
         if (!jobIsLive(job)) return;
         const kind = job.kind || "";
-        const lane = kind.indexOf("kodi") === 0 ? "Library" : isArrKind(kind) ? "ARR" : "Job";
+        const lane = kind.indexOf("kodi") === 0 ? "Library" : isArrKind(kind) ? "ARR" : FILE_KINDS.has(kind) || kind.indexOf("trash-") === 0 ? "Files" : "Job";
         entries.push({ key: `work-${job.id || index}`, label: jobLabel(kind), job, lane });
     });
     const queue = (typeof live !== "undefined" && live.queue) || {};
@@ -306,6 +309,23 @@ function jobLabel(kind) {
         "sub-download": "Subtitle download",
         "episode-split": "Episode split",
         imdb_data: "IMDb data",
+        "arr-orphans": "Orphan report",
+        "trash-empty": "Empty recycle bin",
+        "trash-delete": "Delete from recycle bin",
+        "trash-restore": "Restore from recycle bin",
+        "trash-purge": "Recycle bin clean-up",
+        remove: "Remove from library",
+        "nfo-write": "Write .nfo",
+        "batch-edit": "Batch edit",
+        mediainfo: "Media info",
+        "music-delete": "Delete music",
+        "musicvideo-delete": "Delete music videos",
+        "musicvideo-rename": "Rename music videos",
+        "track-edit": "Track edit",
+        "album-combine": "Combine album folders",
+        "artist-merge": "Artist merge",
+        "artwork-many": "Artwork",
+        "storage-purge": "Storage clean-up",
     }[kind] || kind || "Job";
 }
 

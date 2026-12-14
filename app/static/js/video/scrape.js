@@ -830,6 +830,19 @@ function clearVideoCopyMarks(kind, id) {
     if (state.video.detail && typeof renderVideoCenter === "function") renderVideoCenter();
 }
 
+// "Show - Season 9 - Episode 5 - Title", from the copy in the library (the first one when none is marked).
+function upgradeTitle(kind, copies) {
+    if (kind !== "episode") return "Movie upgrade";
+    const item = (copies || []).find((copy) => copy.current) || (copies || [])[0] || {};
+    const parts = [
+        item.show_title,
+        item.season_number != null ? `Season ${item.season_number}` : "",
+        item.episode_number != null ? `Episode ${item.episode_number}` : "",
+        item.title,
+    ].map((part) => String(part || "").trim()).filter(Boolean);
+    return parts.length ? parts.join(" - ") : "Episode upgrade";
+}
+
 async function showVideoUpgrade(kind, id) {
     const data = await api(`/api/v1/copies/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?arr=0`);
     const copies = data.copies || [];
@@ -839,7 +852,7 @@ async function showVideoUpgrade(kind, id) {
         return;
     }
     state.videoUpgrade = { kind, id, copies };
-    document.getElementById("upgrade-title").textContent = kind === "episode" ? "Episode upgrade" : "Movie upgrade";
+    document.getElementById("upgrade-title").textContent = upgradeTitle(kind, copies);
     document.getElementById("upgrade-summary").textContent = `${data.reason ? `${data.reason} ` : ""}The green copy is the one to keep. Delete removes that copy from disk. Remove from library leaves the file.`;
     document.getElementById("upgrade-compare").innerHTML = upgradeCompareHtml(copies, kind);
     const actions = document.getElementById("upgrade-actions");

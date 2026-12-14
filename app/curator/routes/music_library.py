@@ -174,10 +174,14 @@ async def delete_library_files(body: dict | None = JsonBody):
             places = db.fetchall("SELECT path FROM albums WHERE id = ANY(%s::uuid[])", (db.uuid_array(album_ids),))
             folders = {os.path.dirname(str(row["path"]).rstrip("/")) for row in places if row.get("path")}
         backup.snapshot_before("deleting music", len(artist_ids or album_ids))
-        if artist_ids:
-            result = library.delete_artists_from_disk(artist_ids)
-        else:
-            result = library.delete_albums_from_disk(album_ids)
+        from curator.video import work_track
+
+        what = f"{len(artist_ids)} artists" if artist_ids else f"{len(album_ids)} albums"
+        with work_track.job("music-delete", f"Deleting {what} from disk", len(artist_ids or album_ids)):
+            if artist_ids:
+                result = library.delete_artists_from_disk(artist_ids)
+            else:
+                result = library.delete_albums_from_disk(album_ids)
         result["errors"] = list(result.get("errors") or []) + [f"{title}: {BUSY_ITEM}" for title in held_labels]
         if result.get("deleted") and folders:
             # Kodi and the other players keep a deleted album until they are cleaned, as with a video delete.
@@ -201,7 +205,14 @@ async def mark_albums(body: dict | None = JsonBody):
 @router.post("/api/albums/nfo")
 async def rewrite_album_nfos(body: dict | None = JsonBody):
     ids = body_dict(body).get("album_ids") or []
-    return await run(lambda: cleaned(library.rewrite_nfos(ids)))
+
+    def work():
+        from curator.video import work_track
+
+        with work_track.job("nfo-write", f"Writing .nfo files for {len(ids)} albums", len(ids)):
+            return cleaned(library.rewrite_nfos(ids))
+
+    return await run(work)
 
 
 @router.get("/api/artists/{artist_id}")
@@ -367,7 +378,11 @@ async def albums_batch_edit(body: dict | None = JsonBody):
     payload = body_dict(body)
 
     def work():
-        return cleaned(library.batch_edit_albums(payload.get("ids") or [], payload.get("fields") or {}))
+        from curator.video import work_track
+
+        ids = payload.get("ids") or []
+        with work_track.job("batch-edit", f"Batch edit of {len(ids)} albums", len(ids)):
+            return cleaned(library.batch_edit_albums(ids, payload.get("fields") or {}))
 
     return await run(work)
 

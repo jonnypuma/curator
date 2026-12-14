@@ -1029,6 +1029,7 @@ def _card(row, current_id, current_score):
         "better": rank > current_score,
         "extra": bool(row.get("extra")),
         "show_path": display_path(row.get("show_path") or "") if row.get("show_path") else "",
+        "show_title": row.get("show_title") or "",
     }
 
 
@@ -1111,7 +1112,7 @@ def episode_copies(episode_id, arr=True):
         card = _card({
             **extra, "id": "", "title": owner.get("title") or "", "extra": True,
             "tvdb_id": owner.get("tvdb_id") or "", "show_path": owner.get("show_path") or "",
-            "season_number": owner.get("season_number"), "episode_number": owner.get("episode_number"),
+            "show_title": owner.get("show_title") or "", "season_number": owner.get("season_number"), "episode_number": owner.get("episode_number"),
             "artwork": owner.get("artwork"), "show_artwork": owner.get("show_artwork"),
         }, episode_id, current_score)
         card["owner_id"] = str(extra["episode_id"])

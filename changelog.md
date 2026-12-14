@@ -1,5 +1,40 @@
 # Changelog
 
+## v5.1.5 — 2026-12-14 — Actions on many items show as a job
+
+- **Actions on a selection show in the Jobs panel.** These used to run without a trace until they answered: Write .nfo, Batch edit, Remove from library, Update media info, Delete from disk for music and music videos, Rename music videos, track edits, combining album folders, merging artists, saving or removing several pictures, emptying the storage folders, and the .nfo rewrite after a tag change. They now show as a job while they work, with a count such as *Writing .nfo files for 240 movies (85/240)*, and end Done or Failed in Recent. One item, a setting or a quick database change shows no job.
+
+## v5.1.4 — 2026-12-14 — Emptying the recycle bin is a job
+
+- **Empty recycle bin seemed to do nothing.** The empty ran inside the button's request and answered only when every item was gone. With 23,000 items that takes about an hour, so the window showed nothing. Empty, Delete and Restore now run in the background as a job with progress in the Jobs panel. The recycle bin window shows the same progress and can be closed meanwhile. Deleting items that are past their days in the bin shows as a job too.
+
+## v5.1.3 — 2026-12-14 — Recycle bin shows in the Tools menu
+
+- **The Tools menu was cut short.** It could be 320 pixels tall at most, so Recycle bin, its last item, was hidden below Orphan report unless the menu was scrolled. The menu now grows to the height of the window.
+
+## v5.1.2 — 2026-12-14 — The orphan report is a job
+
+- **In the Jobs panel.** The orphan report showed its progress only in its own window. It now has a row in the Jobs panel, in the ARR lane, with what it is reading and how far it is, and it stays in Recent with its summary when it is done.
+
+## v5.1.1 — 2026-12-14 — The orphan report finishes after Lidarr
+
+- **It seemed to stop after Lidarr.** After reading every Lidarr artist, the report compared each library album with each of Lidarr's track files, one pair at a time: with thousands of albums and tens of thousands of files that took hours, and the window kept showing the last artist read. Each album is now looked up directly, and so is the Sonarr show folder of each episode.
+- **Files on disk are looked up once, eight at a time.** Radarr's, Sonarr's and Lidarr's files were looked for on disk one by one, twice over (once for the path mapping warning and once for the missing files). Now once, a few at a time, with a progress line such as "Looking for Lidarr's files on disk".
+
+## v5.1.0 — 2026-12-14 — The orphan report checks the apps you choose
+
+- **Choose what to check.** The orphan report has tick boxes for Radarr, Sonarr, Lidarr and Stray files, and All for the three apps. Check now reads only what is ticked, and the report says what it covered. The choice is kept for the next time.
+- **Radarr was always in it.** The text at the top named only Sonarr and Lidarr, because only those keep files they do not use. It now says Radarr, Sonarr and Lidarr are compared, and why Radarr has none of that kind.
+
+## v5.0.9 — 2026-12-14 — A file Sonarr does not know is not a copy of another episode
+
+- **Two orders of episodes.** When Sonarr numbers a show's files in another order than their names (it calls the file named S09E05 episodes 7 and 8), a file Sonarr does not know is numbered by its name. A file named S09E08 then took Sonarr's 9x8, was stored as a second copy of that episode, and the upgrade window offered to delete one of two different episodes. Such a file is no longer stored as a copy: the scan log says which number it clashes with, and it is listed with the files that have no episode number, so the show can be put right in Sonarr. Who holds a number is also settled before the files are read, with Sonarr's numbers first, so the outcome no longer depends on which file is read first.
+- **Wrong copies already stored** go at the next scan of the show.
+
+## v5.0.8 — 2026-12-14 — The episode upgrade window names its episode
+
+- **Show, season, episode and title in the header.** The episode upgrade window was headed "Episode upgrade". It now reads like "Beavis and Butt-Head - Season 9 - Episode 5 - Holy Cornholio", taken from the copy in the library.
+
 ## v5.0.7 — 2026-12-14 — Movies and TV know which .nfo files differ too
 
 - **Stored for movies, sets, shows, seasons and episodes.** Like music in 5.0.6, whether an item's .nfo differs from the library is now kept in the database. Before, each list load worked it out for every row, remembered it only until the next restart, and read the .nfo of each item that really differs again every ten minutes. A change to a field the .nfo is written from marks the item as not known (artwork, status, file and audio details do not count), and the same background task works it out within seconds. Writing the .nfo stores the answer at once, and a scan that finds a file saying something else shows it as soon as it is worked out.

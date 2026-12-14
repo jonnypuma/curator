@@ -19,7 +19,10 @@ def refresh(kind, item_ids):
     failed = []
     seen = set()
     changed_items = set()
+    from curator.video.work_track import step
+
     for item_id in item_ids:
+        step()
         paths = _paths(kind, item_id)
         if not paths:
             failed.append("No video file")

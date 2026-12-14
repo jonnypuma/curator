@@ -3,8 +3,10 @@
 Subtitle OCR and the video preview copy run in their own threads; this just mirrors their
 progress. Every database error is swallowed so tests and tools without a database still work.
 """
+import contextvars
 import logging
 import time
+from contextlib import contextmanager
 
 logger = logging.getLogger(__name__)
 
@@ -59,3 +61,42 @@ class Tracked:
             jobs.finish_work(self.id, status, message, processed)
         except Exception:
             logger.debug("job tracking failed", exc_info=True)
+
+
+# An action of the page that works on many items (write .nfo files, delete from disk, a batch edit) runs inside job():
+# it shows in the Jobs panel while the request works, and step() in the loop that does the work moves its count on.
+# step() does nothing outside a job, so the same loop serves a single item, the background and the tests.
+_current = contextvars.ContextVar("curator_work_job", default=None)
+
+
+def _items(count):
+    return f"{count} item{'' if count == 1 else 's'}"
+
+
+@contextmanager
+def job(kind, message, total=0, least=2):
+    """A Jobs panel entry for the work inside the with block; none when it has fewer than least items."""
+    if int(total or 0) < least:
+        yield None
+        return
+    item = Tracked(kind, message, total)
+    item.title, item.done, item.outcome = message, 0, ""
+    token = _current.set(item)
+    try:
+        yield item
+    except Exception as exc:
+        item.finish("failed", f"{message}: {exc}", item.done)
+        raise
+    else:
+        item.finish("completed", item.outcome or f"{message}: {_items(item.done or item.total)} done", item.done or item.total)
+    finally:
+        _current.reset(token)
+
+
+def step(count=1):
+    """One more item of the running job() is done."""
+    item = _current.get()
+    if item is None:
+        return
+    item.done += count
+    item.update(item.done, f"{item.title} ({item.done}/{item.total})" if item.total else item.title)

@@ -579,6 +579,7 @@
             </div>
             <div class="modal-body">
                 <p id="trash-summary" class="muted"></p>
+                <p id="trash-busy" class="trash-busy hidden"></p>
                 <div class="job-actions">
                     <input id="trash-search" type="search" placeholder="Search names, paths and reasons" autocomplete="off" aria-label="Search the recycle bin">
                     <select id="trash-kind" aria-label="Type"><option value="">All types</option></select>
@@ -1381,7 +1382,14 @@
                 <button type="button" class="btn-ghost" data-close="orphans-modal">Close</button>
             </div>
             <div class="modal-body">
-                <p class="muted">Files Sonarr or Lidarr keep but do not use, library files in an app's folder that the app does not know, app records whose file is gone, and stray files nothing lists. Delete moves the file to the recycle bin and asks the app to rescan.</p>
+                <p class="muted">Radarr, Sonarr and Lidarr compared with the library: library files in an app's folder that the app does not know, app records whose file is gone, files Sonarr or Lidarr keep but do not use (Radarr keeps one file per movie, so it has none of these), and stray files nothing lists. Delete moves the file to the recycle bin and asks the app to rescan.</p>
+                <div class="orphan-picks" id="orphans-picks" role="group" aria-label="What to check">
+                    <label><input type="checkbox" data-orphan-pick="all" checked> All</label>
+                    <label><input type="checkbox" data-orphan-pick="Radarr" checked> Radarr</label>
+                    <label><input type="checkbox" data-orphan-pick="Sonarr" checked> Sonarr</label>
+                    <label><input type="checkbox" data-orphan-pick="Lidarr" checked> Lidarr</label>
+                    <label><input type="checkbox" data-orphan-pick="stray" checked> Stray files</label>
+                </div>
                 <div class="job-actions">
                     <span id="orphans-status" class="scan-status"></span>
                     <button type="button" class="btn-ghost" data-action="orphans-test">Test connections</button>

@@ -258,7 +258,11 @@ def default_track(body: DefaultTrackBody):
 
 @router.post("/mediainfo")
 def update_mediainfo(body: MediaInfoBody):
-    return reprobe.refresh(body.kind, _picked(body))
+    from curator.video import work_track
+
+    picked = _picked(body)
+    with work_track.job("mediainfo", f"Updating media info of {len(picked)} {body.kind}s", len(picked)):
+        return reprobe.refresh(body.kind, picked)
 
 
 @router.post("/files/cancel")

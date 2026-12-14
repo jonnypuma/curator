@@ -13,7 +13,7 @@ from curator.scrapers.tmdb import Tmdb
 from curator.scrapers.trakt import TraktRatings
 from curator.scrapers.tvdb import Tvdb
 from curator import trakt as trakt_auth
-from curator.video import activity, art_extra, art_pick, config, copies, delete, exports, files, scanner, scrape, store
+from curator.video import activity, art_extra, art_pick, config, copies, delete, exports, files, scanner, scrape, store, work_track
 from resonance import backup
 from resonance.errors import AppError
 
@@ -445,6 +445,15 @@ def _note_removed(kind, removed, labels):
 def remove_items(body: ItemsBody):
     if body.kind not in {"movie", "show", "season", "episode", "set"}:
         raise AppError("Unknown item type", 400)
+    with work_track.job("remove", f"Removing {len(body.ids)} {body.kind}s from the library", len(body.ids)) as track:
+        answer = _remove_items(body)
+        if track:
+            track.done = answer["removed"]
+            track.outcome = f"Removed {answer['removed']} {body.kind}{'' if answer['removed'] == 1 else 's'} from the library"
+    return answer
+
+
+def _remove_items(body):
     files, wanted = _split_extra_files(body.kind, body.ids)
     free, held = _without_busy(body.kind, _ids(wanted)) if wanted else ([], [])
     backup.snapshot_before("removing items", len(free) + len(files))
@@ -507,6 +516,11 @@ def delete_items(body: ItemsBody):
 
 @router.post("/nfo")
 def write_nfo(body: ItemsBody):
+    with work_track.job("nfo-write", f"Writing .nfo files for {len(body.ids)} {body.kind}s", len(body.ids)):
+        return _write_nfo(body)
+
+
+def _write_nfo(body):
     cfg = config.current()
     ids = _ids(body.ids)
     written = 0
@@ -515,15 +529,19 @@ def write_nfo(body: ItemsBody):
         if body.kind == "movie":
             for item_id in ids:
                 written += 1 if exports.write_movie(item_id, cfg) else 0
+                work_track.step()
         elif body.kind == "show":
             for item_id in ids:
                 written += len(exports.write_show(item_id, cfg, report=report))
+                work_track.step()
         elif body.kind == "season":
             for item_id in ids:
                 written += 1 if exports.write_season(item_id, cfg) else 0
+                work_track.step()
         elif body.kind == "set":
             for item_id in ids:
                 written += 1 if exports.write_set(item_id, cfg) else 0
+                work_track.step()
         elif body.kind == "episode":
             shows = {}
             for item_id in ids:
@@ -532,6 +550,7 @@ def write_nfo(body: ItemsBody):
                     shows.setdefault(str(detail["show_id"]), []).append(item_id)
             for show_id, episode_ids in shows.items():
                 written += len(exports.write_show(show_id, cfg, episode_ids=episode_ids, report=report))
+                work_track.step(len(episode_ids))
         else:
             raise AppError("Unknown item type", 400)
     except OSError as exc:
@@ -994,6 +1013,11 @@ class BatchEditBody(BaseModel):
 @router.post("/items/{kind}/batch")
 def edit_items(kind: str, body: BatchEditBody):
     """Write the same shared fields onto many items. Titles and other identity fields are refused."""
+    with work_track.job("batch-edit", f"Batch edit of {len(body.ids)} {kind}s", len(body.ids)):
+        return _edit_items(kind, body)
+
+
+def _edit_items(kind, body):
     if kind not in BATCH_FIELDS:
         raise AppError("Batch edit is for movies, shows, and episodes", 400)
     values = {}
@@ -1013,6 +1037,7 @@ def edit_items(kind: str, body: BatchEditBody):
     wanted = list(values) + (["watched"] if watched is not None else [])
     getter = {"movie": store.movie_detail, "show": store.show_detail, "episode": store.episode_detail}[kind]
     for row_id in _ids(body.ids):
+        work_track.step()
         table = store.table_for(kind)
         row = store.db.fetchone(f"SELECT locked FROM {table} WHERE id = %s", (row_id,))
         if not row or row["locked"]:

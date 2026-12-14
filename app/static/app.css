@@ -5409,7 +5409,7 @@ a.vid-item:hover .vid-number { text-decoration: underline; }
 
 /* Tools menu in the header */
 .tools-wrap { position: relative; display: inline-flex; }
-.tools-wrap .scan-menu { min-width: 220px; right: 0; left: auto; }
+.tools-wrap .scan-menu { min-width: 220px; right: 0; left: auto; max-height: calc(100vh - 80px); }  /* every tool shows, Recycle bin last */
 
 /* Music videos tab */
 .musicvideos-stage { display: none; }
@@ -5718,6 +5718,7 @@ button.tag-pill.is-busy .activity-spin {
 #trash-search { flex: 1 1 260px; min-width: 0; }
 .trash-sort { font: inherit; font-weight: 600; color: inherit; white-space: nowrap; }
 .trash-why { max-width: 320px; font-size: 12px; overflow-wrap: anywhere; }
+.trash-busy { margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, var(--bg-surface)); }
 .queue-failed-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--danger); }
 
 /* Show merge: the table of videos both folders hold, and the choice below it. */
@@ -5764,3 +5765,7 @@ button.tag-pill.is-busy .activity-spin {
     font-size: 0.75rem; color: var(--text-muted); border: 1px solid var(--border);
 }
 .settings-search-empty { margin: 8px 2px; }
+
+/* The orphan report: which apps Check now covers. */
+.orphan-picks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0; }
+.orphan-picks label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }

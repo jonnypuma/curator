@@ -192,7 +192,14 @@ def write_nfos(kind, ids):
     table = _table(kind)
 
     def work():
+        from curator.video.work_track import job, step
+
+        with job("nfo-write", f"Writing .nfo files for {len(ids)} items after a tag change", len(ids)):
+            _write_each(ids)
+
+    def _write_each(ids):
         for row_id in ids:
+            step()
             try:
                 if table == "movies":
                     exports.write_movie(row_id, cfg)

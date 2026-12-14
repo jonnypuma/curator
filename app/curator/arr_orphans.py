@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _state = {"status": "idle", "message": "", "processed": 0, "total": 0, "result": None}
+# The row in the Jobs panel while a report is being built (curator.video.work_track).
+_job = None
 # More than this share of an app's files missing means the path mappings are wrong, not that the files are gone.
 MAPPING_DOUBT = 0.5
 
@@ -43,6 +45,33 @@ def _key(path):
 def _under(path, folder):
     path, folder = _key(path), _key(folder)
     return bool(path and folder) and (path == folder or path.startswith(folder.rstrip(os.sep) + os.sep))
+
+
+def _ancestors(key):
+    """A path key and every folder above it, as keys."""
+    found = []
+    while key:
+        found.append(key)
+        parent = os.path.dirname(key)
+        if parent == key:
+            break
+        key = parent
+    return found
+
+
+def _existing(paths, message):
+    """Which of these paths are on disk, eight at a time (a network share answers slowly), with progress."""
+    paths = list(paths)
+    if not paths:
+        return set()
+    _progress(0, total=_state["total"] + len(paths), message=message)
+
+    def check(path):
+        _progress()
+        return path, os.path.exists(path)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return {path for path, there in pool.map(check, paths) if there}
 
 
 def _mappings():
@@ -57,31 +86,66 @@ def status():
         return dict(_state)
 
 
-def start():
-    """Build the report in the background. False when one is already being built."""
+APPS = ("Radarr", "Sonarr", "Lidarr")
+
+
+def chosen_apps(apps):
+    """The apps asked for, in report order. None means all three."""
+    if apps is None:
+        return list(APPS)
+    wanted = {str(app or "").strip().lower() for app in apps}
+    return [app for app in APPS if app.lower() in wanted]
+
+
+def _names(apps):
+    apps = list(apps)
+    return " and ".join(apps) if len(apps) < 3 else f"{', '.join(apps[:-1])} and {apps[-1]}"
+
+
+def start(apps=None, stray=True):
+    """Build the report in the background for the apps asked for (all three when None). False when one is already
+    being built."""
+    picked = APPS if apps is None else tuple(chosen_apps(apps))
+    if not picked and not stray:
+        raise AppError("Choose Radarr, Sonarr, Lidarr or Stray files to check.", 400)
     with _lock:
         if _state["status"] == "running":
             return False
-        _state.update({"status": "running", "message": "Reading Radarr and Sonarr", "processed": 0, "total": 0})
-    threading.Thread(target=_run, name="arr-orphans", daemon=True).start()
+        first = f"Reading {_names(picked)}" if picked else "Looking for stray files in the library folders"
+        _state.update({"status": "running", "message": first, "processed": 0, "total": 0})
+    threading.Thread(target=_run, args=(picked, stray, first), name="arr-orphans", daemon=True).start()
     return True
 
 
-def _run():
+def _run(apps=APPS, stray=True, first="Checking"):
+    global _job
+    from curator.video import work_track
+
+    _job = work_track.Tracked("arr-orphans", first)
     try:
-        report = build()
+        report = build(apps, stray)
+        message = _summary(report)
         with _lock:
-            _state.update({"status": "done", "message": _summary(report), "result": report})
+            _state.update({"status": "done", "message": message, "result": report})
+        _job.finish("completed", message, _state["processed"])
     except Exception as exc:
         logger.exception("orphan report failed")
         with _lock:
             _state.update({"status": "failed", "message": str(exc)})
+        _job.finish("failed", f"Orphan report: {exc}")
+    finally:
+        _job = None
 
 
 def _summary(report):
     items = report.get("items") or []
     if not items:
-        return "Radarr, Sonarr, Lidarr and the library agree, and no stray files were found."
+        apps = report.get("apps", APPS)
+        stray = report.get("stray", True)
+        if not apps:
+            return "No stray files were found."
+        agree = f"{_names([*apps, 'the library'])} agree"
+        return f"{agree}, and no stray files were found." if stray else f"{agree}."
     counts = {}
     for item in items:
         counts[item["type"]] = counts.get(item["type"], 0) + 1
@@ -97,12 +161,18 @@ def _progress(step=1, total=None, message=None):
         _state["processed"] += step
         if message:
             _state["message"] = message
+        processed, total, text = _state["processed"], _state["total"], _state["message"]
+    job = _job
+    if job is not None:
+        job.update(processed, f"{text} ({processed}/{total})" if total else text, force=bool(message) and step == 0)
 
 
-def build():
+def build(apps=APPS, stray=True):
     items, warnings = [], []
     tracked = set()
-    for name, reader in (("Radarr", _radarr), ("Sonarr", _sonarr), ("Lidarr", _lidarr)):
+    readers = {"Radarr": _radarr, "Sonarr": _sonarr, "Lidarr": _lidarr}
+    for name in apps:
+        reader = readers[name]
         try:
             found, notes = reader()
             items += found
@@ -110,14 +180,16 @@ def build():
         except Exception as exc:
             logger.info("%s orphan check failed: %s", name, exc)
             warnings.append(f"{name}: {exc}")
-    _progress(0, message="Looking for stray files in the library folders")
-    try:
-        tracked = {_key(item["path"]) for item in items}
-        items += _stray(tracked)
-    except Exception as exc:
-        logger.exception("stray file check failed")
-        warnings.append(f"Stray files: {exc}")
-    return {"generated_at": datetime.now().astimezone().isoformat(timespec="seconds"), "items": items, "warnings": warnings}
+    if stray:
+        _progress(0, message="Looking for stray files in the library folders")
+        try:
+            tracked = {_key(item["path"]) for item in items}
+            items += _stray(tracked)
+        except Exception as exc:
+            logger.exception("stray file check failed")
+            warnings.append(f"Stray files: {exc}")
+    return {"generated_at": datetime.now().astimezone().isoformat(timespec="seconds"), "items": items, "warnings": warnings,
+            "apps": list(apps), "stray": bool(stray)}
 
 
 def _library_rows(table):
@@ -151,11 +223,14 @@ def _episode_label(row):
         return row.get("show_title") or ""
 
 
-def _doubt(app, files):
-    """A warning when most of an app's files look missing: the path mappings are the likely cause."""
+def _doubt(app, files, there=None):
+    """A warning when most of an app's files look missing: the path mappings are the likely cause. there: the files
+    already found on disk (_existing), so each file is looked up once."""
     if len(files) < 20:
         return None
-    gone = sum(1 for path in files if not os.path.exists(path))
+    if there is None:
+        there = {path for path in files if os.path.exists(path)}
+    gone = sum(1 for path in files if path not in there)
     if gone / len(files) > MAPPING_DOUBT:
         return (f"{app}: {gone} of {len(files)} files were not found on disk. Check the remote path mappings under "
                 "Settings, General before trusting this report. Missing files were left out.")
@@ -181,12 +256,13 @@ def _radarr():
         if local:
             files[_key(local)] = (local, movie)
     items, notes = [], []
-    doubt = _doubt("Radarr", [local for local, _movie in files.values()])
+    there = _existing([local for local, _movie in files.values()], "Looking for Radarr's files on disk")
+    doubt = _doubt("Radarr", [local for local, _movie in files.values()], there)
     if doubt:
         notes.append(doubt)
     else:
         for local, movie in files.values():
-            if not os.path.exists(local):
+            if local not in there:
                 items.append(_row("Radarr", "missing", local, movie.get("title") or "", arr_id=movie.get("id")))
     library = _library_rows("movies")
     by_folder = {}
@@ -257,7 +333,8 @@ def _sonarr():
                 path = by_file_id.get(str(episode["episodeFileId"]))
                 if path:
                     attached_local[(show.get("id"), int(episode["seasonNumber"]), int(episode["episodeNumber"]))] = path
-    doubt = _doubt("Sonarr", [local for local, _record, _show, _used in everything])
+    there = _existing({local for local, _record, _show, _used in everything}, "Looking for Sonarr's files on disk")
+    doubt = _doubt("Sonarr", [local for local, _record, _show, _used in everything], there)
     if doubt:
         notes.append(doubt)
     library_rows = _library_rows("tv")
@@ -266,7 +343,7 @@ def _sonarr():
     for row in library_rows:
         by_episode.setdefault(_episode_key(row), []).append(row)
     for local, record, show, used in everything:
-        present = os.path.exists(local)
+        present = local in there
         if not present and not doubt:
             items.append(_row("Sonarr", "missing", local, show.get("title") or "", arr_id=show.get("id"),
                               arr_file_id=record.get("id")))
@@ -280,7 +357,7 @@ def _sonarr():
     for path_key, row in library.items():
         if path_key in known:
             continue
-        owner = next((show for folder, show in folders.items() if _under(row["path"], folder)), None)
+        owner = next((folders[folder] for folder in _ancestors(_key(row["path"])) if folder in folders), None)
         if not owner:
             continue
         items.append(_row("Sonarr", "unknown", row["path"], _episode_label(row), arr_id=owner.get("id"),
@@ -342,26 +419,34 @@ def _lidarr():
             local = map_path(row.get("path") or "", mappings, "lidarr")
             if local:
                 everything.append((local, artist))
-    doubt = _doubt("Lidarr", [local for local, _artist in everything])
+    there = _existing({local for local, _artist in everything}, "Looking for Lidarr's files on disk")
+    doubt = _doubt("Lidarr", [local for local, _artist in everything], there)
     if doubt:
         notes.append(doubt)
     else:
         for local, artist in everything:
-            if not os.path.exists(local):
+            if local not in there:
                 items.append(_row("Lidarr", "missing", local, artist.get("artistName") or "", arr_id=artist.get("id")))
     try:
         unmapped = lidarr._api("GET", "/api/v1/trackfile", url, key, params={"unmapped": "true"}, timeout=120) or []
     except Exception as exc:
         unmapped = []
         notes.append(f"Lidarr: the unmapped files could not be read: {exc}")
-    for row in unmapped if isinstance(unmapped, list) else []:
-        local = map_path(row.get("path") or "", mappings, "lidarr")
-        if local and os.path.exists(local):
+    unmapped_paths = [map_path(row.get("path") or "", mappings, "lidarr") for row in unmapped if isinstance(row, dict)] \
+        if isinstance(unmapped, list) else []
+    there = _existing({local for local in unmapped_paths if local}, "Looking for Lidarr's unmapped files on disk")
+    for local in unmapped_paths:
+        if local and local in there:
             items.append(_row("Lidarr", "unused", local, os.path.basename(local), note="Lidarr has this file but no album for it",
                               sole=True))
     from resonance.fields import norm_name
 
-    held = [_key(local) for local, _artist in everything]
+    _progress(0, message="Comparing Lidarr's folders with the library albums")
+    # Every folder that holds one of Lidarr's files, at any depth: an album folder is in it when Lidarr has a file
+    # somewhere inside. A lookup per album, instead of comparing every album with every file.
+    held = set()
+    for local, _artist in everything:
+        held.update(_ancestors(os.path.dirname(_key(local))))
     albums = db.fetchall(
         "SELECT al.id::text AS id, al.title, al.path, ar.name AS artist_name FROM albums al "
         "JOIN artists ar ON ar.id = al.artist_id WHERE COALESCE(al.path, '') <> ''"
@@ -370,8 +455,9 @@ def _lidarr():
     for album in albums:
         by_name.setdefault((norm_name(album["artist_name"]), norm_name(album["title"])), []).append(album)
     for album in albums:
-        owner = next((artist for folder, artist in folders.items() if _under(album["path"], folder)), None)
-        if not owner or any(_under(path, album["path"]) for path in held):
+        place = _key(album["path"])
+        owner = next((folders[folder] for folder in _ancestors(place) if folder in folders), None)
+        if not owner or place in held:
             continue
         twins = [other for other in by_name[(norm_name(album["artist_name"]), norm_name(album["title"]))]
                  if other["id"] != album["id"] and os.path.isdir(other["path"])]

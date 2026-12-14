@@ -2726,6 +2726,8 @@ def _episode_numbers(job, folder, name, folder_season, names, sonarr_pairs=None)
                 renumber = dict(zip(before, sonarr_pairs))
             parsed = _sonarr_numbered(parsed, sonarr_pairs)
             parsed["sonarr_renumbered"] = True
+        else:
+            parsed["sonarr_known"] = True
     stem = os.path.splitext(name)[0]
     combined = _first_existing(folder, names, [f"{stem}.nfo"])
     blocks = nfo.read_episodes(combined) if combined else []
@@ -3012,12 +3014,36 @@ def _scan_show_held(job, root, show, known_files, units, hold, file_list=None, p
         )
     _save_loose_seasons(job, show, show_id, names, folders, values, data, set(season_ids))
     known = store.known_episodes(show_id)
-    claimed = {}
+    # Who holds each number is settled here, before the files are read a few at a time, so the outcome does not depend
+    # on which file is read first. A file Sonarr numbers goes first: a file Sonarr does not know is numbered by its
+    # name, which may follow another order than Sonarr's (see _numbered_alike).
+    claimed, claimed_how = {}, {}
+    for episode in sorted(episodes, key=lambda item: _numbered_how(item["parsed"]) == "name"):
+        for key in naming.episode_pairs(episode["parsed"]):
+            if key not in claimed:
+                claimed[key] = episode["path"]
+                claimed_how[key] = _numbered_how(episode["parsed"])
     for episode in episodes:
         units.append({"path": episode["path"], "show_id": show_id, "season_ids": season_ids, "known": known,
                       "known_files": known_files, "names": folders[episode["folder"]], "claimed": claimed,
-                      **episode})
+                      "claimed_how": claimed_how, **episode})
     return show_id
+
+
+def _numbered_how(parsed):
+    """renamed: Sonarr gives the file other numbers than its name. sonarr: Sonarr agrees with the name. name: Sonarr
+    does not know the file, so only its name numbers it."""
+    parsed = parsed or {}
+    if parsed.get("sonarr_renumbered"):
+        return "renamed"
+    return "sonarr" if parsed.get("sonarr_known") else "name"
+
+
+def _numbered_alike(one, other):
+    """False when one file has the number from Sonarr, which differs from its name, and the other from its name alone.
+    Sonarr and the file names then follow different episode orders: S09E08 by name and Sonarr's 9x8 (another file,
+    named S09E05) are different episodes, not two copies of one."""
+    return {one, other} != {"renamed", "name"}
 
 
 def _same_span(stored, span):
@@ -3041,19 +3067,30 @@ def _process_episode_held(job, unit, hold):
     parsed = unit["parsed"]
     keys = naming.episode_pairs(parsed)
     extras = []
+    other_order = []
+    how = unit.get("claimed_how") or {}
+    mine = _numbered_how(parsed)
     with job.seen:
         owned = []
         for key in keys:
             other = unit["claimed"].get(key)
             if other and other != unit["path"]:
-                extras.append(key)
+                if key in how and not _numbered_alike(how[key], mine):
+                    other_order.append(key)
+                else:
+                    extras.append(key)
             else:
                 unit["claimed"][key] = unit["path"]
                 owned.append(key)
     for key in extras:
         job.note_extra(unit["show_id"], key[0], key[1], unit["path"])
         job.log(f"Extra copy of episode {key[1]}: {os.path.basename(unit['path'])}")
+    for key in other_order:
+        job.log(f"Not a copy of episode {key[0]}x{key[1]}: {os.path.basename(unit['path'])} is numbered by its name, "
+                f"Sonarr numbers another file {key[0]}x{key[1]} and does not know this one. Check the show in Sonarr.")
     if not owned:
+        if other_order:
+            job.unmatched(unit["path"])
         return
     for key in owned:
         previous = unit["known"].get(key)
