@@ -1242,6 +1242,12 @@ def _file(file_id):
     # The media info sidecar written next to the video, shown with the other files of the item when it exists.
     sidecar = mediainfo_xml.path_for(found["path"]) if found.get("path") else ""
     found["mediainfo_path"] = sidecar if sidecar and os.path.isfile(sidecar) else None
+    try:
+        from curator.video import real_aspect
+
+        found.update(real_aspect.for_file(found.get("path"), found.get("size_bytes")))
+    except Exception:
+        found.update({"real_aspect": None, "real_aspect_alt": None, "real_aspect_by_hand": False})
     return sync_marks.annotate(found)
 
 

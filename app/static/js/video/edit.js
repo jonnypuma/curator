@@ -16,6 +16,7 @@ const VIDEO_EDIT_FIELDS = {
         ["title", "Title"], ["original_title", "Original title"], ["sort_title", "Sort title"], ["year", "Year", "number"],
         ["set_name", "Movie set", "set_name"], ["set_overview", "Movie set overview", "area"],
         ["source_format", "Source format", "source"], ["release_group", "Release group"], ["edition", "Edition", "edition"], ["is_hybrid", "Hybrid", "bool"],
+        ["real_aspect", "Real aspect ratio", "aspect"], ["real_aspect_alt", "Second aspect ratio (IMAX)", "aspect"],
         ["tagline", "Tagline"], ["outline", "Outline", "area"], ["plot", "Plot", "area"],
         ["runtime_minutes", "Runtime (minutes)", "number"], ["mpaa", "Certification", "cert"], ["premiered", "Premiered", "date"],
         ["rating", "Rating (0-10)", "decimal"], ["votes", "Votes", "number"], ["top250", "Top 250", "number"],
@@ -43,6 +44,7 @@ const VIDEO_EDIT_FIELDS = {
         ["title", "Title"], ["season_number", "Season number", "number"], ["episode_number", "Episode number", "number"], ["plot", "Plot", "area"], ["aired", "Aired", "date"], ["runtime_minutes", "Runtime (minutes)", "number"],
         ["mpaa", "Certification", "cert"], ["scrape_language", "Scrape language", "locale"],
         ["source_format", "Source format", "source"], ["release_group", "Release group"], ["edition", "Edition", "edition"], ["is_hybrid", "Hybrid", "bool"],
+        ["real_aspect", "Real aspect ratio", "aspect"], ["real_aspect_alt", "Second aspect ratio (IMAX)", "aspect"],
         ["rating", "Rating (0-10)", "decimal"], ["votes", "Votes", "number"], ["user_rating", "User rating (0-10)", "decimal"],
         ["display_season", "Display season", "number"], ["display_episode", "Display episode", "number"],
         ["resume_position", "Resume position (seconds)", "seconds"], ["resume_total", "Resume length (seconds)", "seconds"],
@@ -133,6 +135,24 @@ function idsText(item) {
     const values = typeof providerIdValues === "function" ? providerIdValues(item) : (item.ids || {});
     const pairs = values instanceof Map ? [...values.entries()] : Array.isArray(values) ? values : Object.entries(values);
     return pairs.map(([key, id]) => `${key}=${id}`).join(", ");
+}
+
+// The real aspect ratio is measured per file (the picture without black bars) and lives in video_aspect. Its padlock
+// shows whether the value was typed in or locked: then measurements leave it until the file is replaced.
+function applyAspectToEdit(item, file) {
+    const number = (value) => (value === null || value === undefined || value === "" ? "" : Number(value).toFixed(2));
+    item.real_aspect = number(file.real_aspect);
+    item.real_aspect_alt = number(file.real_aspect_alt);
+    const locked = new Set((item.locked_fields || []).filter((field) => field !== "real_aspect" && field !== "real_aspect_alt"));
+    if (file.real_aspect_by_hand) ["real_aspect", "real_aspect_alt"].forEach((field) => locked.add(field));
+    item.locked_fields = [...locked];
+}
+
+function aspectInput(field, value, item) {
+    const hint = field === "real_aspect"
+        ? (value ? "Measured without black bars. Type 2.39, 2.39:1 or 16:9; blank measures it again." : "Not measured yet. Type 2.39, 2.39:1 or 16:9")
+        : "Only for a film that switches ratio, such as IMAX";
+    return `<input type="text" data-edit-field="${field}" value="${escapeHtml(value)}" maxlength="12" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" autocomplete="off">`;
 }
 
 function editValue(item, field, type) {
@@ -380,6 +400,7 @@ async function openVideoEdit(kind, id) {
     item.release_group = file.release_group || "";
     if (kind === "episode") item.edition = file.edition || item.edition || "";
     item.is_hybrid = !!file.is_hybrid;
+    applyAspectToEdit(item, file);
     if (item.locked) {
         notify("This item is locked. Unlock it to edit.", "warning");
         return renderVideoCenter();
@@ -390,7 +411,8 @@ async function openVideoEdit(kind, id) {
         const value = editValue(item, field, type);
         const pinField = field === "set_name" || field === "set_overview" ? "set" : field;
         const isLocked = locked.has(field) || locked.has(pinField);
-        const pin = `<button type="button" class="vfield-lock${isLocked ? " is-locked" : ""}" data-action="video-unlock-field" data-field="${pinField}" title="${isLocked ? "Scrapes leave this field alone. Click to let scrapes update it again." : "Click to lock this field so scrapes leave it alone."}">${lockIcon(isLocked)}</button>`;
+        const by = type === "aspect" ? ["Measurements", "measurements", "a new measurement replace"] : ["Scrapes", "scrapes", "scrapes update"];
+        const pin = `<button type="button" class="vfield-lock${isLocked ? " is-locked" : ""}" data-action="video-unlock-field" data-field="${pinField}" title="${isLocked ? `${by[0]} leave this field alone. Click to let ${by[2]} it again.` : `Click to lock this field so ${by[1]} leave it alone.`}">${lockIcon(isLocked)}</button>`;
         let input;
         if (type === "area") input = `<textarea data-edit-field="${field}" rows="${field === "plot" || field === "overview" ? 7 : 3}">${escapeHtml(value)}</textarea>`;
         else if (type === "set_name") {
@@ -402,6 +424,7 @@ async function openVideoEdit(kind, id) {
         else if (type === "lang") input = languageSelect(field, value);
         else if (type === "edition") input = presetField(field, EDITION_PRESETS, value, "Type or choose an edition", 80);
         else if (type === "bool") input = `<input type="checkbox" data-edit-field="${field}" ${value === "true" ? "checked" : ""}>`;
+        else if (type === "aspect") input = aspectInput(field, value, item);
         else if (type === "locale") {
             const options = [["", "Library default"], ...(typeof SCRAPE_LOCALES !== "undefined" ? SCRAPE_LOCALES : [["en-US", "English (US)"]])];
             const current = value || "";

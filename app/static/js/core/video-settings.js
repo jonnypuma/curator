@@ -415,7 +415,7 @@ function videoSettingsHtml() {
             <label class="field">Items scraped at once <input id="video-concurrency" type="number" min="1" max="12" value="${Number(cfg.concurrency) || 4}"></label>
             <h3>Media info files</h3>
             ${videoCheck("video-write-mediainfo-movies", cfg.write_mediainfo_movies !== false, "Write a .cmm_mediainfo.xml media info file beside each movie")}
-            ${videoCheck("video-measure-real-aspect", cfg.measure_real_aspect_movies !== false, "Measure the real aspect ratio (without black bars) of each movie in the background, into the media info file")}
+            ${videoCheck("video-measure-real-aspect", cfg.measure_real_aspect_movies !== false, "Measure the real aspect ratio (without black bars) of each movie when it is probed, into the media info file")}
             <p class="muted">${MEDIAINFO_NOTE}</p>
             <h3>On Radarr import</h3>
             ${videoCheck("video-trailer-webhook", !!cfg.trailer_on_webhook, "Download the movie trailer")}
@@ -506,6 +506,7 @@ function videoSettingsHtml() {
             ${sharedSettingsSection("Writing", ["video-dialect", "video-write-nfo", "video-download-art", "video-nfo-backup", "video-write-on-edit", "video-actor-thumbs", "video-keywords", "video-concurrency"])}
             <h3>Media info files</h3>
             ${videoCheck("video-write-mediainfo-tv", cfg.write_mediainfo_tv !== false, "Write a .cmm_mediainfo.xml media info file beside each episode")}
+            ${videoCheck("video-measure-real-aspect-tv", cfg.measure_real_aspect_tv !== false, "Measure the real aspect ratio (without black bars) of each episode when it is probed, into the media info file")}
             <p class="muted">${MEDIAINFO_NOTE}</p>
             <h3>On Sonarr import</h3>
             ${videoCheck("video-trailer-sonarr", !!cfg.trailer_on_sonarr_season, "Download the season trailers")}
@@ -667,7 +668,7 @@ function readVideoSettings(root) {
         default_rating: value("video-default-rating"),
         nfo_dialect: value("video-dialect"), movie_nfo_name: value("video-nfo-name"),
         write_nfo: checked("video-write-nfo"), download_artwork: checked("video-download-art"), nfo_backup: checked("video-nfo-backup"),
-        write_mediainfo_movies: checked("video-write-mediainfo-movies"), measure_real_aspect_movies: checked("video-measure-real-aspect"), write_mediainfo_tv: checked("video-write-mediainfo-tv"),
+        write_mediainfo_movies: checked("video-write-mediainfo-movies"), measure_real_aspect_movies: checked("video-measure-real-aspect"), write_mediainfo_tv: checked("video-write-mediainfo-tv"), measure_real_aspect_tv: checked("video-measure-real-aspect-tv"),
         scan_fill_missing: visibleChecked(root, "[data-video-scan-fill]"),
         scan_limited_art: visibleChecked(root, "[data-video-scan-limited]"),
         scan_download_trailers: sectionChecked(root, "movies", "[data-video-scan-trailers]"),

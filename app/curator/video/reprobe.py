@@ -38,6 +38,11 @@ def refresh(kind, item_ids):
             summary = probe.analyze(path, open_iso=False if kind == "episode" else None)
             size = os.path.getsize(path)
             mtime = os.path.getmtime(path)
+            if not summary.get("probe_error"):
+                from curator.video import real_aspect
+
+                if real_aspect.enabled(kind):          # Update media info measures again, like a deep scan
+                    real_aspect.measure_and_store(path, size, mtime)
             existing = store.db.fetchone("SELECT * FROM video_files WHERE path = %s", (path,))
             external = (existing or {}).get("external_subtitles") or []
             file_id = store.save_file(path, "movie" if kind == "movie" else "episode", size, mtime, summary, external)

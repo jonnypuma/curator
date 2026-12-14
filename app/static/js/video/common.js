@@ -289,6 +289,14 @@ function resolutionText(value) {
     return value ? toneBadge(value, cls) : "";
 }
 
+// The picture without black bars (real_aspect.py): 2.39, with the second ratio of an IMAX film and how it was found.
+function realAspectText(file) {
+    if (!file || file.real_aspect === null || file.real_aspect === undefined) return "";
+    const fixed = (value) => Number(value).toFixed(2);
+    const alt = file.real_aspect_alt !== null && file.real_aspect_alt !== undefined ? ` and ${fixed(file.real_aspect_alt)}` : "";
+    return `${fixed(file.real_aspect)}${alt} (${file.real_aspect_by_hand ? "set by hand" : "measured without black bars"})`;
+}
+
 function aspectText(value) {
     const text = String(value || "").trim();
     if (!text) return "";
@@ -1538,6 +1546,7 @@ function mediaInfoHtml(file, owner) {
         ["Bit depth", file.bit_depth ? `${file.bit_depth}-bit` : ""],
         ["Frame rate", file.fps ? `${file.fps} fps` : ""],
         ["Aspect ratio", file.aspect_ratio],
+        ["Real aspect ratio", realAspectText(file)],
         ["Video bitrate", file.video_bitrate_mbps ? `${file.video_bitrate_mbps} Mb/s` : ""],
         ["3D", file.stereo_mode ? toneBadge(file.stereo_mode, "badge-3d") : (file.is_3d ? toneBadge("3D", "badge-3d") : ""), true],
     ]);

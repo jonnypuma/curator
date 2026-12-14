@@ -1,5 +1,14 @@
 # Changelog
 
+## v5.1.8 — 2026-12-14 — The real aspect ratio in the details and in Edit…
+
+- **See and edit the real aspect ratio.** The details of a movie or episode show it under Video, for example *2.39 and 1.90 (measured without black bars)*. **Edit…** has **Real aspect ratio** and **Second aspect ratio (IMAX)** fields that take 2.39, 2.39:1 or 16:9. A typed value is written into the `.cmm_mediainfo.xml` at once, and measurements leave it alone, a deep scan too, until the file is replaced. The padlock keeps a measured value the same way. Unlock it, or clear the field, to have the file measured again.
+
+## v5.1.7 — 2026-12-14 — The real aspect ratio is part of the probe, for episodes too
+
+- **Measured when a file is probed.** A scan now measures the real aspect ratio of every new or changed file as part of its probe, so the `.cmm_mediainfo.xml` it writes has `real_aspect` from the start. A deep scan and Update media info measure again. The background pass is only for files that were in the library before, which an ordinary scan does not probe again.
+- **TV episodes are measured too**, with their own box under Settings, TV. The background pass does movies first, then episodes.
+
 ## v5.1.6 — 2026-12-14 — The real aspect ratio of each movie
 
 - **Real aspect ratio, without black bars.** Curator now measures the picture of each movie without its black bars and writes the result into the movie's `.cmm_mediainfo.xml` as `real_aspect`, plus `real_aspect_alt` for a film that switches ratio (IMAX), and `crop_width` and `crop_height`. A 2.39 film encoded in a 16:9 frame now reads 2.39 instead of 1.78. It works on anamorphic DVDs, windowboxed 4:3 films and 10-bit HDR. The measurement runs in the background one movie at a time, newest first. It pauses while a scan runs and shows in the Jobs panel as *Real aspect ratio*. A file is measured again only when it is replaced. Settings, Movies, *Measure the real aspect ratio* switches it off.

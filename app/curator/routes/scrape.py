@@ -25,15 +25,17 @@ NUMBERS = {"year", "runtime_minutes", "top250", "votes", "display_season", "disp
 DECIMALS = {"rating", "user_rating"}
 SECONDS = {"resume_position", "resume_total"}
 LISTS = {"genres", "countries", "studios", "tags", "directors", "writers", "producers", "languages"}
+# The real aspect ratio lives in video_aspect, per file (real_aspect.py), not on the movie or episode row.
+ASPECT_FIELDS = {"real_aspect", "real_aspect_alt"}
 EDITABLE = {
     "movie": TEXT - {"name", "overview", "aired", "show_status", "episode_order"} | NUMBERS | DECIMALS | LISTS
-            | {"source_format", "is_hybrid", "release_group", "set_name", "set_overview", "set", "ids"},
+            | {"source_format", "is_hybrid", "release_group", "set_name", "set_overview", "set", "ids"} | ASPECT_FIELDS,
     "show": (TEXT - {"name", "overview", "aired", "edition"}) | {"year", "runtime_minutes", "votes", "top250", "original_language", "trailer"} | DECIMALS
             | {"genres", "countries", "studios", "tags", "directors", "ids"},
     "episode": {"ids", "season_number", "episode_number", "title", "plot", "aired", "runtime_minutes", "mpaa", "votes", "rating", "user_rating", "directors", "writers",
                 "scrape_language",
                 "display_season", "display_episode", "resume_position", "resume_total",
-                "source_format", "is_hybrid", "edition", "release_group"},
+                "source_format", "is_hybrid", "edition", "release_group"} | ASPECT_FIELDS,
     "season": {"title", "season_name", "plot", "premiered", "year", "trailer", "season_number"},
     "set": {"name", "overview"},
 }
@@ -739,6 +741,13 @@ def _parse_ids(value):
 def _coerce(field, value):
     if field == "ids":
         return _parse_ids(value)
+    if field in ASPECT_FIELDS:
+        from curator.video import real_aspect
+
+        try:
+            return real_aspect.parse(value)
+        except ValueError as exc:
+            raise AppError(str(exc), 400) from exc
     if value is None or value == "":
         return [] if field in LISTS else None
     if field in LISTS:
@@ -958,6 +967,9 @@ def edit_item(kind: str, item_id: str, body: EditBody):
         raise AppError("This item is locked. Unlock it to edit.", 409)
     if file_values:
         store.update_item_file(kind, row_id, file_values)
+    aspect = {field: values.pop(field) for field in ASPECT_FIELDS if field in values}
+    if aspect:
+        _save_aspect(kind, row_id, aspect)
     if kind == "episode" and "season_number" in values:
         new_number = values.pop("season_number")
         if new_number is None or new_number < 0:
@@ -977,6 +989,26 @@ def edit_item(kind: str, item_id: str, body: EditBody):
     if values:
         store.edit(kind, row_id, values)
     return _write_edit_nfo(kind, row_id)
+
+
+def _video_file(kind, row_id):
+    table = store.table_for(kind)
+    row = store.db.fetchone(f"SELECT f.path, f.size_bytes, f.mtime FROM {table} t JOIN video_files f ON f.id = t.file_id "
+                            "WHERE t.id = %s", (row_id,))
+    if not row:
+        raise AppError("This item has no video file to give an aspect ratio", 409)
+    return row
+
+
+def _save_aspect(kind, row_id, values):
+    from curator.video import real_aspect
+
+    found = _video_file(kind, row_id)
+    try:
+        real_aspect.set_by_hand(found["path"], found["size_bytes"], found["mtime"], kind,
+                                values.get("real_aspect", ...), values.get("real_aspect_alt", ...))
+    except OSError as exc:
+        raise AppError(f"Could not write the media info file: {exc}", 500) from exc
 
 
 def _write_edit_nfo(kind, row_id):
@@ -1080,10 +1112,21 @@ class UnlockBody(BaseModel):
 
 
 @router.post("/items/{kind}/{item_id}/lock-fields")
+def _lock_aspect(kind, row_id, fields, locked):
+    """The padlock of the real aspect ratio keeps a measured or typed value (locked) or lets it be measured again."""
+    if kind not in ("movie", "episode") or not ASPECT_FIELDS & set(fields or []):
+        return
+    from curator.video import real_aspect
+
+    found = _video_file(kind, row_id)
+    real_aspect.set_locked(found["path"], found["size_bytes"], found["mtime"], kind, locked)
+
+
 def lock_fields(kind: str, item_id: str, body: UnlockBody):
     if kind not in EDITABLE:
         raise AppError("Unknown item type", 400)
-    store.lock_fields(kind, _uuid(item_id), [field for field in body.fields if field in EDITABLE[kind]])
+    _lock_aspect(kind, _uuid(item_id), body.fields, True)
+    store.lock_fields(kind, _uuid(item_id), [field for field in body.fields if field in EDITABLE[kind] - ASPECT_FIELDS])
     return {"ok": True}
 
 
@@ -1091,5 +1134,6 @@ def lock_fields(kind: str, item_id: str, body: UnlockBody):
 def unlock_fields(kind: str, item_id: str, body: UnlockBody):
     if kind not in EDITABLE:
         raise AppError("Unknown item type", 400)
-    store.unlock_fields(kind, _uuid(item_id), [field for field in body.fields if field in EDITABLE[kind]])
+    _lock_aspect(kind, _uuid(item_id), body.fields, False)
+    store.unlock_fields(kind, _uuid(item_id), [field for field in body.fields if field in EDITABLE[kind] - ASPECT_FIELDS])
     return {"ok": True}

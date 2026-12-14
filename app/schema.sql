@@ -1256,3 +1256,5 @@ CREATE TABLE IF NOT EXISTS video_aspect (
     error TEXT,
     measured_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+-- A real aspect ratio typed in the Edit window: measurements leave it until the file is replaced.
+ALTER TABLE video_aspect ADD COLUMN IF NOT EXISTS user_set BOOLEAN NOT NULL DEFAULT FALSE;

@@ -8,8 +8,12 @@ comes out right.
 
 Results live in video_aspect, keyed by path and valid while the size and modification time match, so a sidecar
 rewrite keeps them and a replaced file is measured again. mediainfo_xml writes them into <name>.cmm_mediainfo.xml as
-real_aspect, real_aspect_alt, crop_width and crop_height. A background pass measures the movies, newest first, one
-at a time at low priority, and waits while a scan runs (Settings, Movies, Measure the real aspect ratio).
+real_aspect, real_aspect_alt, crop_width and crop_height.
+
+A scan measures every file it probes (a new or changed file, and every file in a deep scan), as part of the probe, so
+the sidecar it writes has the ratio. Files that were in the library before this existed are not probed again by an
+ordinary scan; a background pass measures those, movies first and newest first, one at a time at low priority, and
+waits while a scan runs. Settings, Movies and Settings, TV each have a Measure the real aspect ratio box.
 """
 from __future__ import annotations
 
@@ -178,7 +182,10 @@ def _save(path, size, mtime, result=None, error=None):
         ON CONFLICT (path) DO UPDATE SET size_bytes = EXCLUDED.size_bytes, mtime = EXCLUDED.mtime,
             real_aspect = EXCLUDED.real_aspect, real_aspect_alt = EXCLUDED.real_aspect_alt,
             crop_width = EXCLUDED.crop_width, crop_height = EXCLUDED.crop_height, samples = EXCLUDED.samples,
-            error = EXCLUDED.error, measured_at = NOW()
+            error = EXCLUDED.error, measured_at = NOW(), user_set = FALSE
+        -- A value typed in the Edit window stays until the file is replaced.
+        WHERE NOT COALESCE(video_aspect.user_set, FALSE)
+           OR video_aspect.size_bytes IS DISTINCT FROM EXCLUDED.size_bytes OR video_aspect.mtime IS DISTINCT FROM EXCLUDED.mtime
         """,
         (path, size, mtime, result.get("real_aspect"), result.get("real_aspect_alt"), result.get("crop_width"),
          result.get("crop_height"), result.get("samples"), (error or None) and str(error)[:300]),
@@ -187,24 +194,143 @@ def _save(path, size, mtime, result=None, error=None):
 
 _WAITING = """
     FROM video_files f LEFT JOIN video_aspect a ON a.path = f.path
-    WHERE f.media_kind = 'movie' AND f.probe_error IS NULL AND COALESCE(f.duration_seconds, 0) > 0
-      AND (a.path IS NULL OR a.size_bytes IS DISTINCT FROM f.size_bytes OR a.mtime IS DISTINCT FROM f.mtime)
+    WHERE f.media_kind = ANY(%s) AND f.probe_error IS NULL AND COALESCE(f.duration_seconds, 0) > 0
+      AND (a.path IS NULL OR a.size_bytes IS DISTINCT FROM f.size_bytes OR a.mtime IS DISTINCT FROM f.mtime
+           OR a.measured_at IS NULL)
 """
 
 
+def _kinds():
+    return [kind for kind in ("movie", "episode") if enabled(kind)]
+
+
 def waiting(limit=BATCH):
-    """Movie files not measured yet (or changed since), newest first."""
+    """Files not measured yet (or changed since): movies before episodes, newest first."""
     from resonance import db
 
-    return db.fetchall(f"SELECT f.path, f.size_bytes, f.mtime {_WAITING} ORDER BY f.created_at DESC NULLS LAST LIMIT %s",
-                       (limit,))
+    return db.fetchall(f"SELECT f.path, f.size_bytes, f.mtime, f.media_kind {_WAITING} "
+                       "ORDER BY f.media_kind = 'movie' DESC, f.created_at DESC NULLS LAST LIMIT %s", (_kinds(), limit))
 
 
 def waiting_count():
     from resonance import db
 
-    row = db.fetchone(f"SELECT COUNT(*) AS n {_WAITING}")
+    kinds = _kinds()
+    if not kinds:
+        return 0
+    row = db.fetchone(f"SELECT COUNT(*) AS n {_WAITING}", (kinds,))
     return int((row or {}).get("n") or 0)
+
+
+def measure_and_store(path, size, mtime):
+    """Measure a file a scan has just probed and store the answer, before the scan writes its sidecar. Never raises:
+    a file that cannot be measured is remembered with the reason. True when it was measured."""
+    try:
+        result = measure(path)
+    except Exception as exc:
+        try:
+            _save(path, size, mtime, error=str(exc))
+        except Exception:
+            logger.debug("could not store why %s was not measured", path, exc_info=True)
+        logger.info("real aspect ratio of %s not measured: %s", path, exc)
+        return False
+    try:
+        _save(path, size, mtime, result)
+    except Exception:
+        logger.warning("could not store the real aspect ratio of %s", path, exc_info=True)
+        return False
+    return True
+
+
+def wanted_in_probe(path, size, kind, deep):
+    """True when a probe of this file should measure it: the setting is on for its kind, and it is not measured yet
+    (a deep scan measures again)."""
+    if not enabled(kind):
+        return False
+    try:
+        row = known(path, size)
+    except Exception:
+        return False
+    if row is None or row.get("measured_at") is None:
+        return True
+    return deep and not row.get("user_set")
+
+
+# Set by hand in the Edit window of a movie or episode
+
+
+def parse(value):
+    """A ratio as typed: 2.39, 2.39:1, 16:9 or 1,85. None for blank. Raises ValueError for anything else."""
+    text = str(value if value is not None else "").strip().replace(",", ".")
+    if not text:
+        return None
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*[:x/]\s*(\d+(?:\.\d+)?)", text)
+    number = float(match.group(1)) / float(match.group(2)) if match and float(match.group(2)) else None
+    if number is None:
+        try:
+            number = float(text)
+        except ValueError:
+            raise ValueError("The aspect ratio looks like 2.39, 2.39:1 or 16:9") from None
+    if not 0.5 <= number <= 5:
+        raise ValueError("The aspect ratio must be between 0.5 and 5")
+    return round(number, 2)
+
+
+def for_file(path, size):
+    """What the Edit window and the details show: the ratio, the second ratio and whether it was typed in."""
+    row = known(path, size) if path else None
+    if not row:
+        return {"real_aspect": None, "real_aspect_alt": None, "real_aspect_by_hand": False}
+    alt = row.get("real_aspect_alt")
+    return {"real_aspect": float(row["real_aspect"]), "real_aspect_alt": float(alt) if alt is not None else None,
+            "real_aspect_by_hand": bool(row.get("user_set"))}
+
+
+def set_by_hand(path, size, mtime, kind, aspect=..., alt=...):
+    """Store a ratio typed in the Edit window and put it into the sidecar. A blank ratio forgets the value, and the
+    file is measured again. ... leaves that one as it is."""
+    from curator.video import mediainfo_xml
+    from resonance import db
+
+    row = known(path, size) or {}
+    aspect = row.get("real_aspect") if aspect is ... else aspect
+    alt = row.get("real_aspect_alt") if alt is ... else alt
+    if aspect is None:
+        db.execute("DELETE FROM video_aspect WHERE path = %s", (path,))
+        mediainfo_xml.put_aspect(path, size, kind, None)
+        return None
+    same = row and row.get("real_aspect") is not None and float(row["real_aspect"]) == float(aspect)
+    result = {"real_aspect": float(aspect), "real_aspect_alt": float(alt) if alt is not None else None,
+              # The measured picture only describes the ratio it was measured as.
+              "crop_width": row.get("crop_width") if same else None, "crop_height": row.get("crop_height") if same else None}
+    db.execute(
+        """
+        INSERT INTO video_aspect (path, size_bytes, mtime, real_aspect, real_aspect_alt, crop_width, crop_height,
+                                  samples, error, measured_at, user_set)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, NULL, NULL, NOW(), TRUE)
+        ON CONFLICT (path) DO UPDATE SET size_bytes = EXCLUDED.size_bytes, mtime = EXCLUDED.mtime,
+            real_aspect = EXCLUDED.real_aspect, real_aspect_alt = EXCLUDED.real_aspect_alt,
+            crop_width = EXCLUDED.crop_width, crop_height = EXCLUDED.crop_height, error = NULL,
+            measured_at = NOW(), user_set = TRUE
+        """,
+        (path, size, mtime, result["real_aspect"], result["real_aspect_alt"], result["crop_width"], result["crop_height"]),
+    )
+    mediainfo_xml.put_aspect(path, size, kind, result)
+    return result
+
+
+def set_locked(path, size, mtime, kind, locked):
+    """The padlock in the Edit window. Locked keeps the value as it is; unlocked lets the next measurement replace it
+    (the background pass measures the file again, the value stays until then)."""
+    from resonance import db
+
+    if locked:
+        row = known(path, size)
+        if row:
+            db.execute("UPDATE video_aspect SET user_set = TRUE WHERE path = %s", (path,))
+        return bool(row)
+    db.execute("UPDATE video_aspect SET user_set = FALSE, measured_at = NULL WHERE path = %s", (path,))
+    return True
 
 
 def measure_file(row):
@@ -223,16 +349,20 @@ def measure_file(row):
         return False
     _save(path, row.get("size_bytes"), row.get("mtime"), result)
     try:
-        mediainfo_xml.put_aspect(path, row.get("size_bytes"), "movie", result)
+        mediainfo_xml.put_aspect(path, row.get("size_bytes"), row.get("media_kind") or "movie", result)
     except OSError as exc:
         logger.warning("could not add the real aspect ratio to the sidecar of %s: %s", path, exc)
     return True
 
 
-def enabled():
+def enabled(kind=None):
+    """Settings, Movies and Settings, TV: Measure the real aspect ratio. kind None: either."""
     from curator.video import config
 
-    return bool(config.current().get("measure_real_aspect_movies", True))
+    cfg = config.current()
+    movies = bool(cfg.get("measure_real_aspect_movies", True))
+    tv = bool(cfg.get("measure_real_aspect_tv", True))
+    return movies if kind == "movie" else tv if kind == "episode" else movies or tv
 
 
 def _busy():
@@ -252,7 +382,8 @@ def run_pass(stop=None):
     total = waiting_count()
     if not total:
         return 0
-    track = work_track.Tracked("real-aspect", f"Measuring the real aspect ratio of {total} movies", total)
+    title = f"Measuring the real aspect ratio of {total} video{'' if total == 1 else 's'}"
+    track = work_track.Tracked("real-aspect", title, total)
     done = measured = 0
     status, why = "completed", ""
     try:
@@ -266,19 +397,19 @@ def run_pass(stop=None):
                     raise StopIteration
                 measured += 1 if measure_file(row) else 0
                 done += 1
-                track.update(done, f"Measuring the real aspect ratio of {total} movies ({done}/{total})")
+                track.update(done, f"{title} ({done}/{total})")
     except StopIteration:
         pass
     except Exception as exc:
         logger.exception("the real aspect ratio pass failed")
         status, why = "failed", str(exc)
-    message = f"Measured the real aspect ratio of {measured} of {done} movies" + (f"; {why}" if why else "")
+    message = f"Measured the real aspect ratio of {measured} of {done} videos" + (f"; {why}" if why else "")
     track.finish(status, message, done)
     return measured
 
 
 def start_timer():
-    """Measure the movies in the background: after start-up, then every hour for new files."""
+    """Measure what scans did not (files from before this existed) in the background: after start-up, then hourly."""
     if _timer["thread"] and _timer["thread"].is_alive():
         return
 

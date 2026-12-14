@@ -22,7 +22,7 @@ from concurrent.futures import FIRST_COMPLETED, CancelledError, ThreadPoolExecut
 from datetime import datetime, timezone
 
 from curator.scrapers import merge
-from curator.video import activity, artwork, mediainfo_xml, naming, nfo, probe, store
+from curator.video import activity, artwork, mediainfo_xml, naming, nfo, probe, real_aspect, store
 
 logger = logging.getLogger(__name__)
 
@@ -1459,6 +1459,11 @@ def _probe_file(job, path, kind, known_files, folder_names):
         if summary.get("probe_error"):
             job.count("probe_failed")
             job.log(f"Probe failed: {path}: {summary['probe_error']}")
+    if summary is not None and not summary.get("probe_error") and real_aspect.wanted_in_probe(path, size, kind, job.mode == "deep"):
+        # Part of the probe: the sidecar save_file writes then carries the real aspect ratio.
+        with job.timed("Measuring the real aspect ratio"):
+            if real_aspect.measure_and_store(path, size, mtime):
+                job.count("aspect_measured")
     video_name = os.path.basename(path)
     external = []
     for real in folder_names.values():
