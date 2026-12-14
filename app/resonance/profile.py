@@ -22,7 +22,7 @@ def save_biography(artist_id, text, fields=None, only_if_longer=False):
         raise AppError("Artist not found", 404)
     if artist.get("has_nfo") and not (artist.get("nfo_digest") or ""):
         db.execute(
-            "UPDATE artists SET nfo_digest = %s WHERE id = %s AND (nfo_digest IS NULL OR nfo_digest = '')",
+            "UPDATE artists SET nfo_digest = %s, nfo_stale = FALSE WHERE id = %s AND (nfo_digest IS NULL OR nfo_digest = '')",
             (nfo.artist_digest(artist), artist_id),
         )
     write_nfo = bool(load_settings().get("nfo_on_bio_save", True))

@@ -1179,11 +1179,11 @@ def _write_nfos(album_id, cfg):
     album_payload = nfo.album_context(album, artist)
     nfo.write_album(album["path"], cfg["nfo_profile"], album_payload, tracks, cfg["nfo_dialect"], cfg["nfo_backup"])
     db.execute(
-        "UPDATE artists SET has_nfo = TRUE, nfo_digest = %s, updated_at = NOW() WHERE id = %s",
+        "UPDATE artists SET has_nfo = TRUE, nfo_digest = %s, nfo_stale = FALSE, updated_at = NOW() WHERE id = %s",
         (nfo.artist_digest(artist_payload), artist["id"]),
     )
     db.execute(
-        "UPDATE albums SET has_nfo = TRUE, nfo_digest = %s, updated_at = NOW() WHERE id = %s",
+        "UPDATE albums SET has_nfo = TRUE, nfo_digest = %s, nfo_stale = FALSE, updated_at = NOW() WHERE id = %s",
         (nfo.album_digest(album_payload, tracks), album["id"]),
     )
 

@@ -150,6 +150,13 @@ async def _startup(loop):
         except Exception:
             logger.exception("could not take trailers out of the movie list at start-up")
         try:
+            # One TMDB collection that an older version stored as two sets, under an old and a new name.
+            from curator.video import store as _video_store
+
+            await run_in_threadpool(_video_store.merge_same_sets)
+        except Exception:
+            logger.exception("could not merge the movie sets of one TMDB collection at start-up")
+        try:
             # Collaboration folders found from the album tags, so a library scanned by an older version has them at once.
             from resonance import collab as _collab
 
@@ -160,6 +167,9 @@ async def _startup(loop):
             from resonance import textcheck as _textcheck
 
             _textcheck.start()
+            from resonance import nfo_state as _nfo_state
+
+            _nfo_state.start()
         except Exception:
             logger.exception("could not work out the collaboration folders at start-up")
         try:

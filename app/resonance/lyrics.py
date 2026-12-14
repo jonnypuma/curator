@@ -24,17 +24,51 @@ def _searched_lately(track, asking):
     return bool(at) and track.get("lyrics_checked_with") == asking and at > datetime.now(timezone.utc) - timedelta(days=RECHECK_DAYS)
 
 
-def _has_sidecar(track):
-    """Whether a .lrc or .txt lies beside the audio file. The folder decides, not what the last scan noted."""
+def _inside_enough(mode):
+    """The lyrics inside a file that need no search: plain text does not count when synced lyrics are wanted."""
+    return ("synced",) if mode == "lrc" else ("synced", "plain")
+
+
+def _found_on_disk(track, mode):
+    """One look at the files of a song the library has no lyrics for, right before it is searched, so a .lrc added
+    since the last scan is not overwritten. What is found is stored, and the next download need not look."""
     from resonance.scanner import _lyrics_type
 
-    noted = track.get("lyrics_type") or "none"
-    on_disk = _lyrics_type(track["file_path"])
-    if on_disk == "none" and noted != "none" and not os.path.isfile(track["file_path"]):
-        return True          # the music folder cannot be reached: nothing can be said or saved
-    if on_disk != noted:
-        db.execute("UPDATE tracks SET lyrics_type = %s WHERE id = %s", (on_disk, track["id"]))
-    return on_disk != "none"
+    beside = _lyrics_type(track["file_path"])
+    if beside != "none":
+        db.execute("UPDATE tracks SET lyrics_type = %s WHERE id = %s", (beside, track["id"]))
+        return True
+    inside = track.get("lyrics_inside")
+    if inside is None and os.path.isfile(track["file_path"]):
+        inside = embedded_lyrics(track["file_path"])
+        db.execute("UPDATE tracks SET lyrics_inside = %s WHERE id = %s", (inside, track["id"]))
+    return inside in _inside_enough(mode)
+
+
+def albums_to_search(album_ids):
+    """(albums with a song to search, number of albums that have all lyrics, songs left out because they were searched
+    lately in the albums that are not searched). Answered by the database alone, no folder is read."""
+    mode = load_settings()["lyrics_mode"]
+    rows = db.fetchall(
+        """
+        SELECT album_id::text AS id, COUNT(*) FILTER (WHERE recent)::int AS recent, COUNT(*) FILTER (WHERE NOT recent)::int AS wanted
+        FROM (
+            SELECT album_id,
+                   COALESCE(lyrics_checked_with = %s AND lyrics_checked_at > NOW() - make_interval(days => %s), FALSE) AS recent
+            FROM tracks
+            WHERE album_id = ANY(%s::uuid[])
+              AND COALESCE(lyrics_type, 'none') = 'none'
+              AND NOT (COALESCE(lyrics_inside, '') = ANY(%s))
+              AND lower(COALESCE(tags->>'_instrumental', '')) <> 'true'
+        ) songs
+        GROUP BY album_id
+        """,
+        (_asking(mode), RECHECK_DAYS, db.uuid_array(album_ids), list(_inside_enough(mode))),
+    )
+    found = {row["id"]: row for row in rows}
+    wanted = [str(item) for item in album_ids if (found.get(str(item)) or {}).get("wanted")]
+    recent = sum(row["recent"] for row in rows if not row["wanted"])
+    return wanted, len(album_ids) - len(found), recent
 
 
 def fetch_album(album_id, only_missing=False, on_progress=None):
@@ -60,17 +94,16 @@ def fetch_album(album_id, only_missing=False, on_progress=None):
             on_progress(f"lyrics {index} of {total}: {track.get('title') or 'untitled'}")
         tags = track.get("tags") or {}
         if only_missing:
-            if _has_sidecar(track):
+            if (track.get("lyrics_type") or "none") != "none" or track.get("lyrics_inside") in _inside_enough(mode):
                 skipped += 1
                 continue
             if _searched_lately(track, asking):
                 recent += 1
                 continue
-            inside = embedded_lyrics(track["file_path"])
-            if inside == "synced" or (inside and mode != "lrc"):
-                skipped += 1
-                continue
         if tags.get("_instrumental") is True or str(tags.get("_instrumental")).lower() == "true":
+            skipped += 1
+            continue
+        if only_missing and _found_on_disk(track, mode):
             skipped += 1
             continue
         track_artist = track.get("artist_name") or (artist["name"] if artist else "")
@@ -186,6 +219,8 @@ def start_download(album_ids=None, artist_ids=None):
     )
     if running:
         return running, False
+    asked_for = len(ids)
+    ids, complete, recent = albums_to_search(ids)
     row = jobs.begin_work("missing-lyrics", f"Searching and downloading lyrics for {len(ids)} albums", len(ids))
     from resonance import job_resume
 
@@ -196,7 +231,9 @@ def start_download(album_ids=None, artist_ids=None):
         order = [labels.get(album_id, "Album") for album_id in ids]
         done = []
         written = 0
-        counts = {"missing": 0, "complete": 0, "failed": 0, "unreachable": False}
+        counts = {"missing": 0, "complete": complete, "recent": recent, "failed": 0, "unreachable": False}
+        if asked_for > len(ids):
+            done.append(f"Not searched — {asked_for - len(ids)} of {asked_for} albums have nothing left to look for")
         try:
             for index, album_id in enumerate(ids, start=1):
                 label = order[index - 1]
@@ -207,7 +244,7 @@ def start_download(album_ids=None, artist_ids=None):
                     result = fetch_album(album_id, only_missing=True)
                     written += int(result.get("written") or 0)
                     counts["missing"] += int(result.get("missing") or 0)
-                    counts["recent"] = counts.get("recent", 0) + int(result.get("recent") or 0)
+                    counts["recent"] += int(result.get("recent") or 0)
                     counts["from_lyrica"] = counts.get("from_lyrica", 0) + int(result.get("from_lyrica") or 0)
                     if result.get("unavailable"):
                         counts["unreachable"] = True
@@ -227,7 +264,7 @@ def start_download(album_ids=None, artist_ids=None):
                     done.insert(0, f"Failed — {label} — {exc}")
                 jobs.touch_work(row["id"], index, f"Finished {index} of {len(ids)}", artwork._queue_log("", done, queued))
             jobs.finish_work(
-                row["id"], "completed", download_summary(written, len(ids), counts), len(ids),
+                row["id"], "completed", download_summary(written, asked_for, counts), len(ids),
                 artwork._queue_log("", done, []),
             )
         except Exception as exc:

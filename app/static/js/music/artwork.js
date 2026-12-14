@@ -828,8 +828,10 @@ function removeNfoField(action) {
 
 async function reopenNfoModal() {
     const source = state.nfoModal;
-    if (source && source.kind) await showVideoNfo(source.kind, source.id);
-    else if (source && source.subject === "album" && source.id) await showAlbumNfoModal(source.id);
+    if (source && source.kind) {
+        await showVideoNfo(source.kind, source.id);
+        await refreshWrittenNfo(source.kind, [source.id]);
+    } else if (source && source.subject === "album" && source.id) await showAlbumNfoModal(source.id);
     else if (source && source.subject === "artist" && source.id) await showArtistNfoModal(source.id);
     else if (source && source.subject) await showNfo(source.subject);
 }

@@ -1922,6 +1922,10 @@ def _upsert_track(conn, album_id, item, release_group):
             lyrics_checked_at = CASE WHEN tracks.title IS DISTINCT FROM EXCLUDED.title
                                        OR tracks.artist_name IS DISTINCT FROM EXCLUDED.artist_name
                                      THEN NULL ELSE tracks.lyrics_checked_at END,
+            -- Another file can have other lyrics inside.
+            lyrics_inside = CASE WHEN tracks.file_size IS DISTINCT FROM EXCLUDED.file_size
+                                   OR tracks.mtime_ns IS DISTINCT FROM EXCLUDED.mtime_ns
+                                 THEN NULL ELSE tracks.lyrics_inside END,
             musicbrainz_track_id = EXCLUDED.musicbrainz_track_id,
             musicbrainz_release_group_id = EXCLUDED.musicbrainz_release_group_id,
             tags = EXCLUDED.tags,
@@ -3873,12 +3877,15 @@ def _fill_missing_lyrics(progress, roots, album_ids=None, skipped=None):
         """,
         params,
     )
+    if albums:
+        wanted = set(lyrics.albums_to_search([album["id"] for album in albums])[0])
+        albums = [album for album in albums if str(album["id"]) in wanted]
     total = len(albums)
     if not total:
         note = _with_skip("No tracks are missing lyrics", skipped)
         progress.log(f"Lyrics: {note}.", phase="lyrics", message=note)
         return 0
-    progress.log(f"Lyrics: {total} albums have tracks without lyrics", phase="lyrics",
+    progress.log(f"Lyrics: {total} albums have tracks to search lyrics for", phase="lyrics",
                  message=_with_skip("Missing lyrics", skipped))
     written = 0
     for done, album in enumerate(albums, start=1):

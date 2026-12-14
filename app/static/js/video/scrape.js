@@ -1841,7 +1841,9 @@ async function writeVideoNfo(kind, ids) {
         const shown = shared.slice(0, 6).join(", ") + (shared.length > 6 ? ` and ${shared.length - 6} more` : "");
         notify(`${shared.length} episode${shared.length === 1 ? " shares" : "s share"} an .nfo with another episode row, so ${shared.length === 1 ? "it was" : "they were"} skipped: ${shown}. This is usually the same episode listed twice in the show, or one file under two spellings of its name.`, "warning");
     }
-    if (written) patchVideoRows(kind, ids, { has_nfo: true });
+    // A movie's file now says what the library says, also when it already did: the NFO changes pill goes.
+    if (kind === "movie") patchVideoRows(kind, ids, { has_nfo: true, nfo_stale: false });
+    else if (written) patchVideoRows(kind, ids, { has_nfo: true });
     await refreshWrittenNfo(kind, ids);
 }
 

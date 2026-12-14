@@ -1,5 +1,34 @@
 # Changelog
 
+## v5.0.7 — 2026-12-14 — Movies and TV know which .nfo files differ too
+
+- **Stored for movies, sets, shows, seasons and episodes.** Like music in 5.0.6, whether an item's .nfo differs from the library is now kept in the database. Before, each list load worked it out for every row, remembered it only until the next restart, and read the .nfo of each item that really differs again every ten minutes. A change to a field the .nfo is written from marks the item as not known (artwork, status, file and audio details do not count), and the same background task works it out within seconds. Writing the .nfo stores the answer at once, and a scan that finds a file saying something else shows it as soon as it is worked out.
+- **The first time takes a while.** After the update every item is worked out once, in the background. It starts a minute after Curator is up and goes in small batches with a pause between them, so the pages answer meanwhile. Until an item is done its pill is not shown.
+- **A list no longer waits for it.** A list, filter or count works out at most 200 just-changed items itself and leaves more to the background task. In 5.0.6 the first music list after the update worked out every album before it answered, which held up the page for minutes.
+
+## v5.0.6 — 2026-12-14 — The library knows which .nfo files differ
+
+- **Whether album.nfo or artist.nfo differs is stored.** The database kept only a fingerprint of what each .nfo was written from, so every time the question was asked (the NFO differs filter, its count, a reloaded list) Curator worked it out again for every album, with all its tracks, and read the .nfo of each album that really differs. Now the answer is stored for each album and artist. A change to an album, its tracks or its artist marks it as not known (lyrics, file sizes and audio checks do not count), and a background task works it out again within seconds. The filter, its count and the NFO changes pills read what is stored. Writing the .nfo stores the answer at once.
+- **The first time takes a while.** After the update every album is worked out once, in the background. After that only what changes is looked at.
+- **The pill shows in the whole list.** The NFO changes pill of an album or artist was only shown in the NFO differs filter and after a refresh; it now shows in every list.
+
+## v5.0.5 — 2026-12-13 — One set per TMDB collection, and the sets list keeps its place
+
+- **A renamed collection is no longer a second set.** A movie set was found by its name, so when TMDB renamed a collection ("Once Upon a Time... in Hollywood Collection" became "Once Upon a Time in... Hollywood Collection") a newer movie of it got a set of its own. A set is now found by its TMDB collection first. The sets that one collection already has are merged at the next start: the movies go to the set that is locked, has the most movies or is the oldest, and the other set's folder (its set.nfo and artwork, made by Curator) goes to the recycle bin. A locked set is never merged away. Write the .nfo of a movie that moved to give it the set's name.
+- **The movie .nfo names the collection.** The set in a movie's .nfo now carries the TMDB collection id (tmdbcolid, as tinyMediaManager writes it), so a scan finds the set by its collection after a rename too.
+- **The sets list keeps its place.** After a Fix Match, a scrape or a reload the list of sets jumped to the top. It now stays where it was.
+
+## v5.0.4 — 2026-12-13 — The NFO changes pill of a movie goes when the file is saved
+
+- **The pill goes at once.** Writing the .nfo of a movie saved the file and the library knew it, but the list kept showing NFO changes until it was loaded again. It now goes when the file is written, from the NFO window and from the right-click menu. Opening the NFO window also brings the pill of a movie or a set in line with what the window says.
+- **Keep .nfo field and the bin update the page too.** The open movie, set, show, season or episode is read again after you use them in the NFO changes window.
+
+## v5.0.3 — 2026-12-13 — A lyrics download starts with the songs that need it
+
+- **No more walking through albums that have their lyrics.** The library already knows which songs have lyrics, but a download still visited every album and looked for the files of every song. One question to the database now picks the albums with a song to search, and the job's count is only those. Albums that are complete, instrumental or searched in the last 30 days are left out at once. The same goes for lyrics during a scan.
+- **Lyrics inside the files are remembered.** Curator looks inside an audio file once, right before its song would be searched, and stores what it found. It looks again when the file changes. A .lrc you added after the last scan is still seen then, and not overwritten.
+- **A .lrc you deleted by hand** is fetched again after a deep scan of the album, or at once with the album's Lyrics button.
+
 ## v5.0.2 — 2026-12-12 — Biographies and reviews of the right artist and album
 
 - **A collaboration has the biographies of its own artists.** "Beth Orton & The Chemical Brothers" now gets the biography of Beth Orton and that of the Chemical Brothers, one after the other under their names; before it had only one, and some had the biography of an artist who is not on the release at all ("DJ Muggs vs. GZA the Genius" had the Beatles). The texts already in the library are used, and an artist that is not in the library is looked up by id. When only one is found, that one is used.

@@ -1138,3 +1138,106 @@ ALTER TABLE batch_jobs ADD COLUMN IF NOT EXISTS resume JSONB;
 -- v5.0.2: a lyrics search that found nothing (or an instrumental), and what was asked (resonance/lyrics.py).
 ALTER TABLE tracks ADD COLUMN IF NOT EXISTS lyrics_checked_at TIMESTAMPTZ;
 ALTER TABLE tracks ADD COLUMN IF NOT EXISTS lyrics_checked_with TEXT;
+
+-- v5.0.3: the lyrics inside the audio file: synced, plain, or empty for none. NULL means not looked yet.
+ALTER TABLE tracks ADD COLUMN IF NOT EXISTS lyrics_inside VARCHAR(10);
+
+-- v5.0.6: whether album.nfo or artist.nfo differs from the library, kept in the database (resonance/nfo_state.py).
+-- NULL means a change has not been looked at yet: the triggers below set it, and a background task works it out.
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS nfo_stale BOOLEAN;
+ALTER TABLE artists ADD COLUMN IF NOT EXISTS nfo_stale BOOLEAN;
+CREATE INDEX IF NOT EXISTS albums_nfo_unknown_idx ON albums (id) WHERE nfo_stale IS NULL AND has_nfo;
+CREATE INDEX IF NOT EXISTS artists_nfo_unknown_idx ON artists (id) WHERE nfo_stale IS NULL AND has_nfo;
+
+-- A changed album or artist row: unless the statement itself says how the .nfo stands (writing the file does).
+CREATE OR REPLACE FUNCTION curator_nfo_row_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.nfo_stale IS NOT DISTINCT FROM OLD.nfo_stale
+       AND (to_jsonb(NEW) - ARRAY['nfo_digest', 'nfo_stale', 'has_nfo', 'updated_at'])
+           IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['nfo_digest', 'nfo_stale', 'has_nfo', 'updated_at']) THEN
+        NEW.nfo_stale := NULL;
+    END IF;
+    RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS albums_nfo_row_changed ON albums;
+CREATE TRIGGER albums_nfo_row_changed BEFORE UPDATE ON albums FOR EACH ROW EXECUTE FUNCTION curator_nfo_row_changed();
+DROP TRIGGER IF EXISTS artists_nfo_row_changed ON artists;
+CREATE TRIGGER artists_nfo_row_changed BEFORE UPDATE ON artists FOR EACH ROW EXECUTE FUNCTION curator_nfo_row_changed();
+
+-- album.nfo copies the artist's name, id, biography, genres and members.
+CREATE OR REPLACE FUNCTION curator_nfo_artist_albums() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (NEW.name, NEW.musicbrainz_artist_id, NEW.biography, NEW.genres, NEW.members)
+       IS DISTINCT FROM (OLD.name, OLD.musicbrainz_artist_id, OLD.biography, OLD.genres, OLD.members) THEN
+        UPDATE albums SET nfo_stale = NULL WHERE artist_id = NEW.id AND nfo_stale IS NOT NULL;
+    END IF;
+    RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS artists_nfo_albums ON artists;
+CREATE TRIGGER artists_nfo_albums AFTER UPDATE ON artists FOR EACH ROW EXECUTE FUNCTION curator_nfo_artist_albums();
+
+-- album.nfo lists the tracks. Lyrics, file sizes and audio checks are not in it.
+CREATE OR REPLACE FUNCTION curator_nfo_tracks() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' AND (NEW.album_id, NEW.title, NEW.disc_number, NEW.track_number, NEW.duration_seconds,
+                             NEW.musicbrainz_track_id, NEW.tags)
+       IS NOT DISTINCT FROM (OLD.album_id, OLD.title, OLD.disc_number, OLD.track_number, OLD.duration_seconds,
+                             OLD.musicbrainz_track_id, OLD.tags) THEN
+        RETURN NULL;
+    END IF;
+    IF TG_OP <> 'INSERT' THEN
+        UPDATE albums SET nfo_stale = NULL WHERE id = OLD.album_id AND nfo_stale IS NOT NULL;
+    END IF;
+    IF TG_OP <> 'DELETE' THEN
+        UPDATE albums SET nfo_stale = NULL WHERE id = NEW.album_id AND nfo_stale IS NOT NULL;
+    END IF;
+    RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS tracks_nfo ON tracks;
+CREATE TRIGGER tracks_nfo AFTER INSERT OR UPDATE OR DELETE ON tracks FOR EACH ROW EXECUTE FUNCTION curator_nfo_tracks();
+
+-- v5.0.7: whether a movie, set, show, season or episode .nfo differs from the library, kept in the database like
+-- albums.nfo_stale (curator/video/nfo_digest.py, resonance/nfo_state.py). NULL means a change has not been looked at.
+-- The trigger is given the columns the .nfo is written from; a statement that sets nfo_differs itself keeps its value.
+CREATE OR REPLACE FUNCTION curator_video_nfo_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    col TEXT;
+    fresh JSONB := to_jsonb(NEW);
+    stale JSONB := to_jsonb(OLD);
+BEGIN
+    IF NEW.nfo_differs IS DISTINCT FROM OLD.nfo_differs THEN
+        RETURN NEW;
+    END IF;
+    FOREACH col IN ARRAY TG_ARGV LOOP
+        IF fresh -> col IS DISTINCT FROM stale -> col THEN
+            NEW.nfo_differs := NULL;
+            RETURN NEW;
+        END IF;
+    END LOOP;
+    RETURN NEW;
+END $$;
+ALTER TABLE movies ADD COLUMN IF NOT EXISTS nfo_differs BOOLEAN;
+CREATE INDEX IF NOT EXISTS movies_nfo_unknown_idx ON movies (id) WHERE nfo_differs IS NULL AND nfo_path IS NOT NULL;
+DROP TRIGGER IF EXISTS movies_nfo_changed ON movies;
+CREATE TRIGGER movies_nfo_changed BEFORE UPDATE ON movies FOR EACH ROW
+    EXECUTE FUNCTION curator_video_nfo_changed('title', 'original_title', 'sort_title', 'year', 'edition', 'tagline', 'outline', 'plot', 'runtime_minutes', 'mpaa', 'premiered', 'genres', 'countries', 'studios', 'tags', 'directors', 'writers', 'rating', 'imdb_id', 'tmdb_id', 'trailer', 'playcount', 'english_title', 'nfo_path');
+ALTER TABLE movie_sets ADD COLUMN IF NOT EXISTS nfo_differs BOOLEAN;
+CREATE INDEX IF NOT EXISTS movie_sets_nfo_unknown_idx ON movie_sets (id) WHERE nfo_differs IS NULL AND nfo_path IS NOT NULL;
+DROP TRIGGER IF EXISTS movie_sets_nfo_changed ON movie_sets;
+CREATE TRIGGER movie_sets_nfo_changed BEFORE UPDATE ON movie_sets FOR EACH ROW
+    EXECUTE FUNCTION curator_video_nfo_changed('name', 'overview', 'tmdb_collection_id', 'nfo_path');
+ALTER TABLE tv_shows ADD COLUMN IF NOT EXISTS nfo_differs BOOLEAN;
+CREATE INDEX IF NOT EXISTS tv_shows_nfo_unknown_idx ON tv_shows (id) WHERE nfo_differs IS NULL AND nfo_path IS NOT NULL;
+DROP TRIGGER IF EXISTS tv_shows_nfo_changed ON tv_shows;
+CREATE TRIGGER tv_shows_nfo_changed BEFORE UPDATE ON tv_shows FOR EACH ROW
+    EXECUTE FUNCTION curator_video_nfo_changed('title', 'original_title', 'sort_title', 'year', 'plot', 'outline', 'tagline', 'runtime_minutes', 'mpaa', 'premiered', 'genres', 'countries', 'studios', 'tags', 'directors', 'show_status', 'rating', 'imdb_id', 'tvdb_id', 'tmdb_id', 'trailer', 'user_rating', 'top250', 'playcount', 'last_played', 'original_language', 'english_title', 'nfo_path');
+ALTER TABLE tv_seasons ADD COLUMN IF NOT EXISTS nfo_differs BOOLEAN;
+CREATE INDEX IF NOT EXISTS tv_seasons_nfo_unknown_idx ON tv_seasons (id) WHERE nfo_differs IS NULL AND nfo_path IS NOT NULL;
+DROP TRIGGER IF EXISTS tv_seasons_nfo_changed ON tv_seasons;
+CREATE TRIGGER tv_seasons_nfo_changed BEFORE UPDATE ON tv_seasons FOR EACH ROW
+    EXECUTE FUNCTION curator_video_nfo_changed('title', 'plot', 'premiered', 'year', 'season_number', 'sort_title', 'ids', 'nfo_path');
+ALTER TABLE tv_episodes ADD COLUMN IF NOT EXISTS nfo_differs BOOLEAN;
+CREATE INDEX IF NOT EXISTS tv_episodes_nfo_unknown_idx ON tv_episodes (id) WHERE nfo_differs IS NULL AND nfo_path IS NOT NULL;
+DROP TRIGGER IF EXISTS tv_episodes_nfo_changed ON tv_episodes;
+CREATE TRIGGER tv_episodes_nfo_changed BEFORE UPDATE ON tv_episodes FOR EACH ROW
+    EXECUTE FUNCTION curator_video_nfo_changed('title', 'plot', 'aired', 'season_number', 'episode_number', 'rating', 'directors', 'playcount', 'user_rating', 'display_season', 'display_episode', 'resume_position', 'resume_total', 'mpaa', 'certifications', 'original_title', 'english_title', 'nfo_path');

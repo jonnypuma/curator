@@ -237,7 +237,19 @@ def save_file(path, kind, size, mtime, summary=None, external=None):
 
 
 def save_set(info):
+    """The set of this TMDB collection, or else of this name. TMDB renames a collection now and then ("Once Upon a
+    Time in... Hollywood" became "Once Upon a Time... in Hollywood"), and a set found by name alone was then made twice."""
     with db.transaction() as conn:
+        same = conn.execute(
+            "SELECT id FROM movie_sets WHERE tmdb_collection_id = %s ORDER BY created_at, id LIMIT 1", (info.get("tmdb_id"),)
+        ).fetchone() if info.get("tmdb_id") else None
+        if same:
+            conn.execute(
+                "UPDATE movie_sets SET overview = COALESCE(NULLIF(%s, ''), overview), updated_at = NOW() WHERE id = %s "
+                "AND NOT COALESCE(locked, FALSE) AND NOT ('overview' = ANY(COALESCE(locked_fields, ARRAY[]::text[])))",
+                (info.get("overview") or "", same["id"]),
+            )
+            return same["id"]
         row = conn.execute(
             """
             INSERT INTO movie_sets (name, tmdb_collection_id, overview)
@@ -251,6 +263,48 @@ def save_set(info):
             (info["name"], info.get("tmdb_id"), info.get("overview") or ""),
         ).fetchone()
     return row["id"]
+
+
+def merge_same_sets():
+    """Sets that are one TMDB collection under two names become one: the movies go to the set that is locked, has the
+    most movies or is the oldest. The other set's row goes, and its folder (Curator's own set.nfo and artwork) goes to
+    the recycle bin. A locked set is never merged away. Returns the number of sets merged."""
+    from curator.video import delete
+
+    rows = db.fetchall(
+        """
+        SELECT s.*, (SELECT count(*) FROM movies m WHERE m.set_id = s.id) AS movie_count
+        FROM movie_sets s
+        WHERE s.tmdb_collection_id IN (SELECT tmdb_collection_id FROM movie_sets WHERE COALESCE(tmdb_collection_id, '') <> ''
+                                       GROUP BY tmdb_collection_id HAVING count(*) > 1)
+        ORDER BY s.tmdb_collection_id, COALESCE(s.locked, FALSE) DESC, movie_count DESC, s.created_at, s.id
+        """
+    )
+    kept = {}
+    merged = 0
+    for row in rows:
+        keep = kept.setdefault(row["tmdb_collection_id"], row)
+        if keep is row or row.get("locked"):
+            continue
+        with db.transaction() as conn:
+            conn.execute("UPDATE movies SET set_id = %s WHERE set_id = %s", (keep["id"], row["id"]))
+            conn.execute("DELETE FROM movie_sets WHERE id = %s", (row["id"],))
+        merged += 1
+        logger.info("movie set %r is the same TMDB collection as %r: its movies were moved there", row["name"], keep["name"])
+        try:
+            if _set_folder(row) and _set_folder(row) != _set_folder(keep):
+                delete._remove_set_folder(dict(row))
+        except Exception as exc:
+            logger.info("the folder of movie set %r was left in place: %s", row["name"], exc)
+    return merged
+
+
+def _set_folder(row):
+    from curator.video import config, sets
+
+    root = (config.current().get("set_folder") or "").strip()
+    folder = row.get("folder") or (sets.folder_for(root, row.get("name") or "") if root else "")
+    return os.path.normcase(os.path.realpath(folder)) if folder else ""
 
 
 def known_movies(roots):
@@ -321,7 +375,8 @@ def note_nfo_says(table, row_id, read):
         return
     said = db.clean(dict(stored))
     said.update(project_source_columns(table, dict(read or {})))
-    db.execute(f"UPDATE {table} SET nfo_digest = %s WHERE id = %s", (nfo_digest.fingerprint(table, said), row_id))
+    # The pill is worked out again from this digest: nfo_differs NULL.
+    db.execute(f"UPDATE {table} SET nfo_digest = %s, nfo_differs = NULL WHERE id = %s", (nfo_digest.fingerprint(table, said), row_id))
 
 
 def save_movie(values):
@@ -1224,7 +1279,7 @@ def movie_detail(movie_id):
 def list_sets():
     rows = db.fetchall(
         """
-        SELECT s.id, s.name, s.overview, s.tmdb_collection_id, s.artwork, s.nfo_path, s.nfo_digest, s.scraped_at, s.scrape_error,
+        SELECT s.id, s.name, s.overview, s.tmdb_collection_id, s.artwork, s.nfo_path, s.nfo_digest, s.nfo_differs, s.scraped_at, s.scrape_error,
                s.locked, s.status::text AS status,
                count(m.id)::int AS movie_count, min(m.year) AS first_year, max(m.year) AS last_year,
                (s.status = 'NEW') AS has_new,
@@ -1696,7 +1751,7 @@ def show_detail(show_id):
     episodes = db.fetchall(
         f"""
         SELECT e.id, e.season_id, e.season_number, e.episode_number, e.title, e.plot, e.aired, e.status, e.scrape_error, e.scraped_at,
-               (NOT {no_plot_sql('e.plot')}) AS has_plot, {placeholder_sql('e.plot')} AS plot_tba, e.playcount, e.nfo_digest,
+               (NOT {no_plot_sql('e.plot')}) AS has_plot, {placeholder_sql('e.plot')} AS plot_tba, e.playcount, e.nfo_digest, e.nfo_differs,
                e.rating, e.rating_imdb, e.directors, e.user_rating, e.display_season, e.display_episode,
                e.resume_position, e.resume_total, e.mpaa, e.certifications, e.original_title, e.english_title,
                e.path, e.nfo_path, e.nfo_path IS NOT NULL AS has_nfo, e.artwork, e.locked, e.created_at,

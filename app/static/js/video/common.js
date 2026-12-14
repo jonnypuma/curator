@@ -1117,6 +1117,13 @@ async function showVideoNfo(kind, id) {
     const data = await api(`/api/v1/nfo/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`);
     openNfoModal(data, { kind, id });
     if (kind === "show" && data.file_stale === false) clearShowFileStale(id);
+    if (kind === "movie" || kind === "set") syncNfoPill(kind, id, !!data.stale);
+}
+
+// The NFO window has just compared the file with the library: the pill in the list says the same.
+function syncNfoPill(kind, id, stale) {
+    const row = ((kind === "set" ? state.video.sets : state.video.movies) || []).find((item) => String(item.id) === String(id));
+    if (row && !!row.nfo_stale !== stale) patchVideoRows(kind, [row.id], { nfo_stale: stale });
 }
 
 function clearShowFileStale(id) {

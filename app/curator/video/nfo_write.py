@@ -265,7 +265,8 @@ def movie_xml(movie, *, dialect="kodi", default_rating="themoviedb", actor_thumb
     _many(root, "genre", movie.get("genres"))
     _many(root, "country", movie.get("countries"))
     if movie.get("set_name"):
-        node = _add(root, "set")
+        # tmdbcolid as tinyMediaManager writes it: a set renamed on TMDB is still found by its collection.
+        node = _add(root, "set", tmdbcolid=str(movie["set_tmdb_id"]) if movie.get("set_tmdb_id") else None)
         _add(node, "name", movie["set_name"])
         _text(node, "overview", movie.get("set_overview"))
     _many(root, "tag", movie.get("tags"))

@@ -199,7 +199,7 @@ def _write_album_nfo(album_id, label, lines):
     _cfg = load_settings()
     nfo.write_album(album["path"], _cfg["nfo_profile"], payload, tracks, _cfg["nfo_dialect"], _cfg["nfo_backup"])
     db.execute(
-        "UPDATE albums SET has_nfo = TRUE, nfo_digest = %s, updated_at = NOW() WHERE id = %s",
+        "UPDATE albums SET has_nfo = TRUE, nfo_digest = %s, nfo_stale = FALSE, updated_at = NOW() WHERE id = %s",
         (nfo.album_digest(payload, tracks), album_id),
     )
     lines.append(f"{label}: wrote album.nfo")

@@ -783,7 +783,7 @@ function patchVideoRows(kind, ids, fields) {
         (state.video.sets || []).forEach((item) => {
             if (!item || !chosen.has(item.id)) return;
             Object.assign(item, fields);
-            item.nfo_stale = false;
+            item.nfo_stale = !!fields.nfo_stale;
             if (fields.has_nfo && !item.nfo_path) item.nfo_path = "set.nfo";
         });
         if (state.video.setDetail && chosen.has(state.video.setDetail.id)) {

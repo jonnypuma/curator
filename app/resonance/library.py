@@ -132,7 +132,7 @@ def filter_counts():
                 (COUNT(*) FILTER (WHERE COALESCE(match_tier, 'unmatched') = 'unmatched'))::int AS unmatched,
                 (COUNT(*) FILTER (WHERE has_artwork = FALSE))::int AS missing_art,
                 (COUNT(*) FILTER (WHERE has_nfo = FALSE))::int AS missing_nfo,
-                (COUNT(*) FILTER (WHERE has_nfo AND COALESCE(nfo_digest, '') <> ''))::int AS nfo_changes,
+                (COUNT(*) FILTER (WHERE has_nfo AND nfo_stale IS TRUE))::int AS nfo_changes,
                 (COUNT(*) FILTER (WHERE COALESCE(gap_expected, 0) > 0 AND COALESCE(gap_present, 0) < gap_expected))::int AS missing_tracks,
                 (COUNT(*) FILTER (WHERE review IS NULL OR btrim(review) = ''))::int AS missing_review,
                 (COUNT(*) FILTER (WHERE duplicate_release IS TRUE))::int AS duplicates,
@@ -282,12 +282,12 @@ def library(filter_name="all", query="", artist_ids=None):
         clauses.append(
             """
             (
-                (a.has_nfo AND COALESCE(a.nfo_digest, '') <> '')
+                (a.has_nfo AND a.nfo_stale IS NOT FALSE)
                 OR EXISTS (
                     SELECT 1 FROM albums al
                     WHERE al.artist_id = a.id
                       AND al.has_nfo
-                      AND COALESCE(al.nfo_digest, '') <> ''
+                      AND al.nfo_stale IS NOT FALSE
                 )
             )
             """
@@ -405,7 +405,7 @@ def library(filter_name="all", query="", artist_ids=None):
         SELECT a.id, a.name, a.status, a.locked, a.type, a.genres, a.musicbrainz_artist_id, a.path,
                a.has_nfo, a.has_artwork, a.artwork_width, a.artwork_height,
                a.formed, a.origin, a.years_active, a.website, a.discogs_url,
-               a.wikipedia_url, a.created_at, a.updated_at{discography_column}
+               a.wikipedia_url, a.created_at, a.updated_at, a.nfo_stale IS TRUE AS nfo_stale{discography_column}
         FROM artists a
         {where}
         ORDER BY lower(a.name)
@@ -432,7 +432,7 @@ def library(filter_name="all", query="", artist_ids=None):
                (albums.review IS NULL OR btrim(albums.review) = '') AS review_missing,
                EXISTS (SELECT 1 FROM tracks ct WHERE ct.album_id = albums.id AND ct.audio_flag = 'corrupt') AS corrupt,
                albums.upgrade_source_id, albums.duplicate_release, albums.prune_held, albums.original_year, albums.created_at, albums.updated_at,
-               (albums.created_at >= LOCALTIMESTAMP - interval '30 days') AS recent,
+               (albums.created_at >= LOCALTIMESTAMP - interval '30 days') AS recent, albums.nfo_stale IS TRUE AS nfo_stale,
                src.id AS upgrade_album_id,
                src.title AS upgrade_title,
                src.path AS upgrade_path,
@@ -1402,7 +1402,7 @@ def nfo_is_stale(table, row, digest):
     stored = row.get("nfo_digest") or ""
     if not stored:
         db.execute(
-            f"UPDATE {table} SET nfo_digest = %s WHERE id = %s AND (nfo_digest IS NULL OR nfo_digest = '')",
+            f"UPDATE {table} SET nfo_digest = %s, nfo_stale = FALSE WHERE id = %s AND (nfo_digest IS NULL OR nfo_digest = '')",
             (digest, row["id"]),
         )
         return False
@@ -1414,8 +1414,9 @@ def _clear_false_nfo(table, row_id, stored, current, changes):
     if not stored or stored == current:
         return False
     if changes:
+        db.execute(f"UPDATE {table} SET nfo_stale = TRUE WHERE id = %s", (row_id,))
         return True
-    db.execute(f"UPDATE {table} SET nfo_digest = %s WHERE id = %s", (current, row_id))
+    db.execute(f"UPDATE {table} SET nfo_digest = %s, nfo_stale = FALSE WHERE id = %s", (current, row_id))
     return False
 
 
@@ -1735,7 +1736,7 @@ def write_artist_nfo(artist_id, fill=False):
     # The Modified date moves only when the file did.
     stamp = ", updated_at = NOW()" if changed else ""
     db.execute(
-        f"UPDATE artists SET has_nfo = TRUE, nfo_digest = %s{stamp} WHERE id = %s",
+        f"UPDATE artists SET has_nfo = TRUE, nfo_digest = %s, nfo_stale = FALSE{stamp} WHERE id = %s",
         (nfo.artist_digest(payload), artist_id),
     )
     return {"path": path, "changed": changed, "filled": filled,
@@ -2471,7 +2472,7 @@ def write_album_nfo(album_id, fill=False):
     changed = report.get("changed", True)
     stamp = ", updated_at = NOW()" if changed else ""
     db.execute(
-        f"UPDATE albums SET has_nfo = TRUE, nfo_digest = %s{stamp} WHERE id = %s",
+        f"UPDATE albums SET has_nfo = TRUE, nfo_digest = %s, nfo_stale = FALSE{stamp} WHERE id = %s",
         (nfo.album_digest(payload, tracks), album_id),
     )
     return {"path": path, "changed": changed, "filled": filled}
@@ -3167,27 +3168,35 @@ def shared_release_ids(rows):
     return {release_id for release_id, count in counts.items() if count > 1}
 
 
-def _attach_artist_nfo_stale(artists):
-    """Mark artists whose artist.nfo was last saved from an older copy of the database."""
+# A list works out this many items whose answer is not known yet itself (the ones just changed). More, after an update
+# or a large scan, are left to the background task (nfo_state), so the list does not wait for it.
+INLINE_NFO = 200
+
+
+def _attach_artist_nfo_stale(artists, inline=INLINE_NFO):
+    """Mark artists whose artist.nfo and library differ. The database keeps the answer (artists.nfo_stale); only an
+    artist that changed since it was last worked out is looked at here."""
     from resonance import nfo
 
     pending = [artist for artist in artists if artist.get("has_nfo")]
+    for artist in artists:
+        artist["nfo_stale"] = False
     if not pending:
         return
-    ids = [artist["id"] for artist in pending]
-    stored = db.fetchall("SELECT id, nfo_digest FROM artists WHERE id = ANY(%s::uuid[])", (db.uuid_array(ids),))
-    digest_of = {str(row["id"]): row.get("nfo_digest") or "" for row in stored}
-    stale_ids = [artist["id"] for artist in pending if digest_of.get(str(artist["id"]))]
-    full_of = {}
-    if stale_ids:
-        full = db.fetchall("SELECT * FROM artists WHERE id = ANY(%s::uuid[])", (db.uuid_array(stale_ids),))
-        full_of = {str(row["id"]): row for row in full}
-    for artist in artists:
-        digest = digest_of.get(str(artist["id"])) or ""
-        row = full_of.get(str(artist["id"]))
-        current = nfo.artist_digest(row) if row else ""
-        if not digest or not row or current == digest:
-            artist["nfo_stale"] = False
+    by_id = {str(artist["id"]): artist for artist in pending}
+    stored = db.fetchall("SELECT * FROM artists WHERE id = ANY(%s::uuid[]) AND (nfo_stale IS NOT FALSE)",
+                         (db.uuid_array(list(by_id)),))
+    if inline is not None and sum(1 for row in stored if row.get("nfo_stale") is None) > inline:
+        stored = [row for row in stored if row.get("nfo_stale") is not None]
+        _wake_nfo_state()
+    for row in stored:
+        artist = by_id[str(row["id"])]
+        if row.get("nfo_stale") is not None:
+            artist["nfo_stale"] = bool(row["nfo_stale"])
+            continue
+        digest, current = row.get("nfo_digest") or "", nfo.artist_digest(row)
+        if not digest or current == digest:
+            db.execute("UPDATE artists SET nfo_digest = %s, nfo_stale = FALSE WHERE id = %s", (current, row["id"]))
             continue
         try:
             _name, text = nfo.read_text(row.get("path"), ("artist.nfo", "folder.nfo"))
@@ -3197,57 +3206,54 @@ def _attach_artist_nfo_stale(artists):
         artist["nfo_stale"] = _clear_false_nfo("artists", row["id"], digest, current, changes)
 
 
-def _attach_album_nfo_stale(albums, on_progress=None):
-    """Mark albums whose album.nfo was last saved from an older copy of the database.
+def _wake_nfo_state():
+    from resonance import nfo_state
 
-    A scan can store new album and track details without rewriting album.nfo. The tree
-    reads that here, so the purple pill is present as soon as the library loads.
-    """
+    nfo_state.wake()
+
+
+def _attach_album_nfo_stale(albums, on_progress=None, inline=INLINE_NFO):
+    """Mark albums whose album.nfo and library differ. The database keeps the answer (albums.nfo_stale); only an album
+    that changed since it was last worked out is looked at here, and its file is read only when the fingerprint of
+    what was written moved."""
     from resonance import nfo
 
-    pending = [album for album in albums if album.get("has_nfo")]
+    for album in albums:
+        album["nfo_stale"] = bool(album.get("nfo_stale")) if album.get("has_nfo") else False
+    pending = {str(album["id"]): album for album in albums if album.get("has_nfo")}
     if not pending:
         return
-    ids = [album["id"] for album in pending]
-    stored = db.fetchall("SELECT id, nfo_digest FROM albums WHERE id = ANY(%s::uuid[])", (db.uuid_array(ids),))
-    digest_of = {str(row["id"]): row.get("nfo_digest") or "" for row in stored}
-    stale_ids = [album["id"] for album in pending if digest_of.get(str(album["id"]))]
-    if not stale_ids:
-        for album in albums:
-            album["nfo_stale"] = False
+    full = db.fetchall("SELECT * FROM albums WHERE id = ANY(%s::uuid[]) AND nfo_stale IS NULL",
+                       (db.uuid_array(list(pending)),))
+    known = db.fetchall("SELECT id, nfo_stale FROM albums WHERE id = ANY(%s::uuid[]) AND nfo_stale IS NOT NULL",
+                        (db.uuid_array(list(pending)),))
+    for row in known:
+        pending[str(row["id"])]["nfo_stale"] = bool(row["nfo_stale"])
+    if not full or (inline is not None and len(full) > inline):
+        if full:
+            _wake_nfo_state()
         return
-    full = db.fetchall("SELECT * FROM albums WHERE id = ANY(%s::uuid[])", (db.uuid_array(stale_ids),))
-    full_of = {str(row["id"]): row for row in full}
+    ids = [row["id"] for row in full]
     artist_ids = [row["artist_id"] for row in full if row.get("artist_id")]
     artists = db.fetchall(
-        "SELECT id, name, musicbrainz_artist_id, biography, genres FROM artists WHERE id = ANY(%s::uuid[])",
+        "SELECT id, name, musicbrainz_artist_id, biography, genres, members FROM artists WHERE id = ANY(%s::uuid[])",
         (db.uuid_array(artist_ids),),
     ) if artist_ids else []
     artist_of = {str(row["id"]): row for row in artists}
-    tracks = db.fetchall(
-        """
-        SELECT * FROM tracks
-        WHERE album_id = ANY(%s::uuid[])
-        ORDER BY disc_number, track_number
-        """,
-        (db.uuid_array(stale_ids),),
-    )
     tracks_of = {}
-    for track in tracks:
+    for track in db.fetchall("SELECT * FROM tracks WHERE album_id = ANY(%s::uuid[]) ORDER BY disc_number, track_number",
+                             (db.uuid_array(ids),)):
         tracks_of.setdefault(str(track["album_id"]), []).append(track)
-    for index, album in enumerate(albums):
+    same = []
+    for index, row in enumerate(full):
         if on_progress and index % 25 == 0:
-            on_progress(index, len(albums))
-        digest = digest_of.get(str(album["id"])) or ""
-        row = full_of.get(str(album["id"]))
-        if not digest or not row:
-            album["nfo_stale"] = False
-            continue
-        artist = artist_of.get(str(row.get("artist_id"))) or {}
-        context = nfo.album_context(row, artist)
-        tracks = tracks_of.get(str(album["id"]), [])
-        current = nfo.album_digest(context, tracks)
-        if current == digest:
+            on_progress(index, len(full))
+        album = pending[str(row["id"])]
+        context = nfo.album_context(row, artist_of.get(str(row.get("artist_id"))) or {})
+        tracks = tracks_of.get(str(row["id"]), [])
+        digest, current = row.get("nfo_digest") or "", nfo.album_digest(context, tracks)
+        if not digest or current == digest:
+            same.append((current, row["id"]))
             album["nfo_stale"] = False
             continue
         try:
@@ -3256,6 +3262,10 @@ def _attach_album_nfo_stale(albums, on_progress=None):
         except AppError:
             changes = ["missing"]
         album["nfo_stale"] = _clear_false_nfo("albums", row["id"], digest, current, changes)
+    if same:
+        with db.transaction() as conn:
+            for current, album_id in same:
+                conn.execute("UPDATE albums SET nfo_digest = %s, nfo_stale = FALSE WHERE id = %s", (current, album_id))
 
 
 def _album_brief(row, full=False):

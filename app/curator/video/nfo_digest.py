@@ -111,7 +111,7 @@ def remember(table, row_id, row=None):
     if collapse_studios(table, stored):
         db.execute(f"UPDATE {table} SET studios = %s WHERE id = %s", (stored["studios"], row_id))
     db.execute(
-        f"UPDATE {table} SET nfo_digest = %s WHERE id = %s",
+        f"UPDATE {table} SET nfo_digest = %s, nfo_differs = FALSE WHERE id = %s",
         (fingerprint(table, stored), row_id),
     )
 
@@ -144,7 +144,7 @@ def _columns(table):
 def sig_sql(table, alias):
     """A column for a list query: md5 of every column the fingerprint reads, computed in the database."""
     columns = ", ".join(f"{alias}.{column}" for column in _columns(table))
-    return f"md5(ROW({columns})::text) AS nfo_sig"
+    return f"md5(ROW({columns})::text) AS nfo_sig, {alias}.nfo_differs"
 
 
 def _full_rows(table, ids):
@@ -163,12 +163,53 @@ def _full_rows(table, ids):
     return found
 
 
-def apply(table, rows):
-    """Set nfo_stale on each row. A file with no fingerprint yet is recorded and left clear.
+# A list works out this many rows whose answer is not known yet itself; more are left to resonance/nfo_state.
+INLINE = 200
+
+
+def apply(table, rows, inline=INLINE):
+    """Set nfo_stale on each row. The database keeps the answer (nfo_differs) and a change to the columns the .nfo is
+    written from sets it to NULL: only those rows are worked out here, and the answer is stored. A file with no
+    fingerprint yet is recorded and left clear.
 
     Rows that carry nfo_sig (sig_sql) need only id, nfo_path, nfo_digest and nfo_sig: the fields are read here, and
     only for rows whose md5 changed since the last load. Rows without it are fingerprinted from their own fields."""
     rows = list(rows or [])
+    todo = []
+    for row in rows:
+        known = row.get("nfo_differs")
+        if known is None or not row.get("nfo_path"):
+            todo.append(row)
+        else:
+            row["nfo_stale"] = bool(known)
+            collapse_studios(table, row)
+    unknown = [row for row in todo if "nfo_differs" in row and row.get("nfo_path")]
+    if inline is not None and len(unknown) > inline:
+        # Not worked out yet (after an update or a large scan): shown clear until the background task has done it.
+        for row in unknown:
+            row["nfo_stale"] = False
+        todo = [row for row in todo if not ("nfo_differs" in row and row.get("nfo_path"))]
+        from resonance import nfo_state
+
+        nfo_state.wake()
+    if todo:
+        _work_out(table, todo)
+        _store(table, todo)
+
+
+def _store(table, rows):
+    """Keep what was worked out, so the next list reads it instead."""
+    answers = [(bool(row.get("nfo_stale")), row["id"]) for row in rows if row.get("id") and row.get("nfo_path")]
+    if not answers or db.pool is None or table not in FIELDS:
+        return
+    with db.transaction() as conn:
+        conn.execute(
+            f"UPDATE {table} t SET nfo_differs = v.differs FROM unnest(%s::uuid[], %s::boolean[]) AS v(id, differs) WHERE t.id = v.id",
+            ([str(row_id) for _differs, row_id in answers], [differs for differs, _row_id in answers]),
+        )
+
+
+def _work_out(table, rows):
     if any("nfo_sig" in row for row in rows):
         return _apply_signed(table, rows)
     pending = []
@@ -194,9 +235,9 @@ def apply(table, rows):
         for studios, row_id in repairs:
             conn.execute(f"UPDATE {table} SET studios = %s WHERE id = %s", (studios, row_id))
         for digest, row_id in pending:
-            conn.execute(f"UPDATE {table} SET nfo_digest = %s WHERE id = %s AND nfo_digest IS NULL", (digest, row_id))
+            conn.execute(f"UPDATE {table} SET nfo_digest = %s, nfo_differs = FALSE WHERE id = %s AND nfo_digest IS NULL", (digest, row_id))
         for digest, row_id in cleared:
-            conn.execute(f"UPDATE {table} SET nfo_digest = %s WHERE id = %s", (digest, row_id))
+            conn.execute(f"UPDATE {table} SET nfo_digest = %s, nfo_differs = FALSE WHERE id = %s", (digest, row_id))
 
 
 def _apply_signed(table, rows):
@@ -253,9 +294,9 @@ def _apply_signed(table, rows):
         for studios, row_id in repairs:
             conn.execute(f"UPDATE {table} SET studios = %s WHERE id = %s", (studios, row_id))
         for digest, row_id in pending:
-            conn.execute(f"UPDATE {table} SET nfo_digest = %s WHERE id = %s AND nfo_digest IS NULL", (digest, row_id))
+            conn.execute(f"UPDATE {table} SET nfo_digest = %s, nfo_differs = FALSE WHERE id = %s AND nfo_digest IS NULL", (digest, row_id))
         for digest, row_id in cleared:
-            conn.execute(f"UPDATE {table} SET nfo_digest = %s WHERE id = %s", (digest, row_id))
+            conn.execute(f"UPDATE {table} SET nfo_digest = %s, nfo_differs = FALSE WHERE id = %s", (digest, row_id))
 
 
 _KIND = {

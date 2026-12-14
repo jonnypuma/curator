@@ -57,6 +57,11 @@ function renderSetList() {
         if (typeof paintVideoSelection === "function") paintVideoSelection();
         return;
     }
+    // Drawn again (after a Fix Match, a scrape or a reload): stay where the list was. A list that showed movies or
+    // shows before starts at the top.
+    const scroll = host.dataset.list === "sets" ? host.scrollTop : 0;
+    state.videoScrollPin = true;
+    host.dataset.list = "sets";
     host.innerHTML = `<div class="vlist">
         <div class="vl-head">
             <label class="vl-check"><input type="checkbox" data-action="video-check-all" title="Select or clear the sets on screen" aria-label="Select the sets on screen"></label>
@@ -70,6 +75,7 @@ function renderSetList() {
         <div class="vwin-rows"></div>
     </div>`;
     state.video.paintToken += 1;
+    pinListScroll(host, scroll);
     paintSetRows();
     renderVideoCounts(all.length ? `${state.video.rows.length} of ${all.length} sets` : "No sets yet");
     if (typeof paintVideoSelection === "function") paintVideoSelection();

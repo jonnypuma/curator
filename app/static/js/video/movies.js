@@ -748,6 +748,7 @@ function renderMovieMatrix() {
         return;
     }
     if (host) state.videoScrollPin = true;
+    host.dataset.list = "movies";
     host.innerHTML = `<div class="vmatrix" style="${matrixTemplate(columns).style}">
         <div class="vm-head" role="row">${matrixHeadHtml(columns)}</div>
         <div class="vwin-rows"></div>
