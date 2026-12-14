@@ -1,5 +1,9 @@
 # Changelog
 
+## v5.1.9 — 2026-12-14 — Radarr and Sonarr keep the copy you keep
+
+- **Deleting the duplicate Radarr or Sonarr uses no longer makes them download it again.** When the copy you kept was in another folder, for example on another drive, Curator only asked the app to rescan its own folder. The app found nothing there, counted the movie or episode as missing, and downloaded it again. Now Radarr is pointed at the kept copy's folder (no files are moved) and rescans, so it uses the copy you kept. Sonarr is pointed the same way when the show is left in that one folder. When Sonarr's folder still holds other episodes, moving the series would lose them, so the window says the kept episode is outside Sonarr's folder and suggests Merge show folders. Deleting an episode's extra copy also tells Sonarr now.
+
 ## v5.1.8 — 2026-12-14 — The real aspect ratio in the details and in Edit…
 
 - **See and edit the real aspect ratio.** The details of a movie or episode show it under Video, for example *2.39 and 1.90 (measured without black bars)*. **Edit…** has **Real aspect ratio** and **Second aspect ratio (IMAX)** fields that take 2.39, 2.39:1 or 16:9. A typed value is written into the `.cmm_mediainfo.xml` at once, and measurements leave it alone, a deep scan too, until the file is replaced. The padlock keeps a measured value the same way. Unlock it, or clear the field, to have the file measured again.

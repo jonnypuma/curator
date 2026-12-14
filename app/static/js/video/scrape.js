@@ -893,6 +893,7 @@ async function confirmVideoUpgrade(purge) {
     state.videoUpgrade = null;
     document.getElementById("upgrade-modal").classList.add("hidden");
     notify(purge ? "The other copies were deleted." : "Nothing was deleted. Turn on the checkbox to remove the other copies.", purge ? "success" : "info");
+    notifyArrNotes(data.arr_notes);
     const removed = (data.removed || []).filter((id) => id && id !== data.kept);
     forgetLocalVideo(pick.kind === "episode" ? "episode" : "movie", removed);
     if (typeof applyPeerFlags === "function") applyPeerFlags(data.peers);

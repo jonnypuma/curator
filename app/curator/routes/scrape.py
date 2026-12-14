@@ -501,12 +501,15 @@ def delete_items(body: ItemsBody):
     result["errors"] = list(result["errors"]) + promoted["errors"]
     result["peers"] = list(result.get("peers") or []) + promoted["peers"]
     result["promoted"] = promoted["ids"]
+    result["arr_notes"] = list(result.get("arr_notes") or []) + list(promoted.get("arr_notes") or [])
     if files:
         extra = copies.drop_extra_files(files, True)
         result["deleted"] = list(result["deleted"]) + extra["names"]
         result["errors"] = list(result["errors"]) + extra["errors"]
         result["ids"] = list(result.get("ids") or []) + extra["ids"]
         result["peers"] = list(result.get("peers") or []) + extra["peers"]
+        result["arr_notes"] = list(result["arr_notes"]) + list(extra.get("arr_notes") or [])
+    result["arr_notes"] = list(dict.fromkeys(result["arr_notes"]))
     for item_id in held:
         result["errors"].append(f"{delete.label(body.kind, item_id)}: {BUSY_ITEM}")
     if result["deleted"]:

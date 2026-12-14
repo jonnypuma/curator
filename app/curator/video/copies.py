@@ -1205,8 +1205,9 @@ def replace_copy(kind, item_id, keep_id, purge):
     else:
         refresh_episode_seeds(seeds)
         peers = peer_flags("episode", seeds)
-    delete.rescan_arr_after_delete(kind, seeds)
-    return {"kept": keep["owner_id"] if keep.get("extra") else keep["id"], "removed": removed, "peers": peers}
+    notes = delete.rescan_arr_after_delete(kind, seeds)
+    return {"kept": keep["owner_id"] if keep.get("extra") else keep["id"], "removed": removed, "peers": peers,
+            "arr_notes": notes}
 
 
 def _promote_extra(episode_id, path):
@@ -1389,9 +1390,15 @@ def drop_extra_files(ids, from_disk):
             continue
         done.append(item)
         names.append(os.path.basename(path))
+    notes = []
     if done:
         refresh_episode_seeds(seeds)
-    return {"ids": done, "names": names, "errors": errors, "peers": peer_flags("episode", seeds) if done else []}
+        if from_disk:
+            from curator.video import delete
+
+            notes = delete.rescan_arr_after_delete("episode", seeds)
+    return {"ids": done, "names": names, "errors": errors, "peers": peer_flags("episode", seeds) if done else [],
+            "arr_notes": notes}
 
 
 def with_sharing_episodes(ids):
@@ -1481,9 +1488,15 @@ def drop_primary_file(ids, from_disk):
             continue
         done.append(episode_id)
         names.append(f"{row['show_title']} S{int(row['season_number'] or 0):02d}E{int(row['episode_number'] or 0):02d}")
+    notes = []
     if done:
         refresh_episode_seeds(seeds)
-    return {"ids": done, "names": names, "errors": errors, "peers": peer_flags("episode", seeds) if done else []}
+        if from_disk:
+            from curator.video import delete
+
+            notes = delete.rescan_arr_after_delete("episode", seeds)
+    return {"ids": done, "names": names, "errors": errors, "peers": peer_flags("episode", seeds) if done else [],
+            "arr_notes": notes}
 
 
 _IDENTITY_NAMES = {"tmdb": "TMDB id", "imdb": "IMDb id", "tvdb": "TheTVDB id"}

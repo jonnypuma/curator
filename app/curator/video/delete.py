@@ -484,30 +484,41 @@ def delete_items(kind, ids):
         elif kind in {"episode", "season", "show"}:
             copies.refresh_episode_seeds(seeds)
             peers = copies.peer_flags("episode", seeds)
-        rescan_arr_after_delete(kind, seeds)
-    return {"deleted": deleted, "errors": errors, "ids": gone, "peers": peers}
+        notes = rescan_arr_after_delete(kind, seeds)
+    else:
+        notes = []
+    return {"deleted": deleted, "errors": errors, "ids": gone, "peers": peers, "arr_notes": notes}
 
 
 def rescan_arr_after_delete(kind, seeds):
-    """Tell Radarr or Sonarr to rescan if surviving items exist, and clear arr_ids cache."""
+    """Tell Radarr or Sonarr about the copies that are left, and clear the arr_ids cache. When the app's own folder
+    lost the item and the kept copy is elsewhere, the app is pointed at it (curator.arr_follow) so it does not count
+    the item as missing and download it again. Returns lines for the person who deleted."""
+    notes = []
     try:
-        from curator import arr_ids
+        from curator import arr_follow, arr_ids
 
         if kind == "movie":
-            from curator import radarr
-
             arr_ids.clear_cache("radarr")
             tmdb_ids = {str(s.get("tmdb_id") or "").strip() for s in (seeds or []) if str(s.get("tmdb_id") or "").strip()}
-            for tmdb in tmdb_ids:
+            for tmdb in sorted(tmdb_ids):
                 surviving = db.fetchone("SELECT id FROM movies WHERE btrim(tmdb_id) = %s LIMIT 1", (tmdb,))
                 if surviving:
-                    radarr.rescan_movie(tmdb_id=tmdb)
+                    notes.append(arr_follow.movie(tmdb))
         elif kind in {"episode", "season", "show"}:
-            from curator import sonarr
-
             arr_ids.clear_cache("sonarr")
             tvdb_ids = {str(s.get("tvdb_id") or "").strip() for s in (seeds or []) if str(s.get("tvdb_id") or "").strip()}
-            for tvdb in tvdb_ids:
+            for tvdb in sorted(tvdb_ids):
+                kept = db.fetchall(
+                    """
+                    SELECT DISTINCT e.path FROM tv_episodes e
+                    JOIN tv_shows s ON s.id = e.show_id
+                    WHERE btrim(s.tvdb_id) = %s AND COALESCE(e.path, '') <> ''
+                      AND (e.season_number, e.episode_number) IN (SELECT * FROM unnest(%s::int[], %s::int[]))
+                    """,
+                    (tvdb, [int(s.get("season_number") or 0) for s in seeds if str(s.get("tvdb_id") or "").strip() == tvdb],
+                     [int(s.get("episode_number") or 0) for s in seeds if str(s.get("tvdb_id") or "").strip() == tvdb]),
+                ) if kind == "episode" else []
                 surviving = db.fetchone(
                     """
                     SELECT e.id FROM tv_episodes e
@@ -517,9 +528,10 @@ def rescan_arr_after_delete(kind, seeds):
                     (tvdb,),
                 )
                 if surviving:
-                    sonarr.rescan_series(tvdb_id=tvdb)
+                    notes.append(arr_follow.series(tvdb, [row["path"] for row in kept]))
     except Exception as exc:
         logger.warning("Failed triggering *arr rescan after delete (%s): %s", kind, exc)
+    return [note for note in notes if note]
 
 
 

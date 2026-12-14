@@ -289,6 +289,11 @@ function resolutionText(value) {
     return value ? toneBadge(value, cls) : "";
 }
 
+// What Radarr or Sonarr were told after a delete: pointed at the copy that is kept, or why that could not be done.
+function notifyArrNotes(notes) {
+    (notes || []).filter(Boolean).forEach((note) => notify(note, /now uses the copy you kept/.test(note) ? "info" : "warning"));
+}
+
 // The picture without black bars (real_aspect.py): 2.39, with the second ratio of an IMAX film and how it was found.
 function realAspectText(file) {
     if (!file || file.real_aspect === null || file.real_aspect === undefined) return "";

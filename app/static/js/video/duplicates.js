@@ -261,6 +261,7 @@ async function finishVideoDuplicate(mode, kind, id) {
             peers = data.peers || [];
             kept = (data.promoted || []).includes(id);
             notify(errors.length ? `Deleted ${deleted[0]}. ${errors[0]}` : `${deleted[0]} was deleted from disk.`, errors.length ? "warning" : "success");
+            notifyArrNotes(data.arr_notes);
         } else {
             const data = await api("/api/v1/remove", { method: "POST", body: { kind, ids: [id], keep_copy: true } });
             if (!data.removed) {
