@@ -1,5 +1,9 @@
 # Changelog
 
+## v5.1.6 — 2026-12-14 — The real aspect ratio of each movie
+
+- **Real aspect ratio, without black bars.** Curator now measures the picture of each movie without its black bars and writes the result into the movie's `.cmm_mediainfo.xml` as `real_aspect`, plus `real_aspect_alt` for a film that switches ratio (IMAX), and `crop_width` and `crop_height`. A 2.39 film encoded in a 16:9 frame now reads 2.39 instead of 1.78. It works on anamorphic DVDs, windowboxed 4:3 films and 10-bit HDR. The measurement runs in the background one movie at a time, newest first. It pauses while a scan runs and shows in the Jobs panel as *Real aspect ratio*. A file is measured again only when it is replaced. Settings, Movies, *Measure the real aspect ratio* switches it off.
+
 ## v5.1.5 — 2026-12-14 — Actions on many items show as a job
 
 - **Actions on a selection show in the Jobs panel.** These used to run without a trace until they answered: Write .nfo, Batch edit, Remove from library, Update media info, Delete from disk for music and music videos, Rename music videos, track edits, combining album folders, merging artists, saving or removing several pictures, emptying the storage folders, and the .nfo rewrite after a tag change. They now show as a job while they work, with a count such as *Writing .nfo files for 240 movies (85/240)*, and end Done or Failed in Recent. One item, a setting or a quick database change shows no job.

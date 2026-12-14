@@ -279,6 +279,8 @@ def normalize(data):
         "write_nfo": _flag(data.get("write_nfo"), True),
         "write_mediainfo_movies": _flag(data.get("write_mediainfo_movies"), mediainfo_default()),
         "write_mediainfo_tv": _flag(data.get("write_mediainfo_tv"), mediainfo_default()),
+        # Measure each movie's picture without black bars in the background (real_aspect.py).
+        "measure_real_aspect_movies": _flag(data.get("measure_real_aspect_movies"), True),
         "download_artwork": _flag(data.get("download_artwork"), True),
         "scan_fill_missing": _flag(data.get("scan_fill_missing"), True),
         "scan_clean_art_movies": _flag(data.get("scan_clean_art_movies"), False),

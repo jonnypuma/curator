@@ -326,6 +326,7 @@ function jobLabel(kind) {
         "artist-merge": "Artist merge",
         "artwork-many": "Artwork",
         "storage-purge": "Storage clean-up",
+        "real-aspect": "Real aspect ratio",
     }[kind] || kind || "Job";
 }
 

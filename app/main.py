@@ -173,6 +173,12 @@ async def _startup(loop):
         except Exception:
             logger.exception("could not work out the collaboration folders at start-up")
         try:
+            from curator.video import real_aspect
+
+            real_aspect.start_timer()
+        except Exception:
+            logger.exception("the real aspect ratio timer could not start")
+        try:
             from curator import disk
 
             disk.start_timer()

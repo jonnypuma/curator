@@ -15,6 +15,8 @@ _BOOLS = {"is_hybrid", "is_3d"}
 _INTS = {"duration_seconds", "width", "height", "bit_depth", "chapters"}
 _FLOATS = {"bitrate_mbps", "video_bitrate_mbps", "fps"}
 _LISTS = {"audio_tracks", "subtitle_tracks", "external_subtitles"}
+# The measured picture without black bars (real_aspect.py), kept apart from the probe so a new probe keeps it.
+ASPECT_TAGS = ("real_aspect", "real_aspect_alt", "crop_width", "crop_height")
 
 
 def path_for(video_path):
@@ -41,6 +43,7 @@ def write(video_path, summary, size, kind=None):
         if value in (None, ""):
             continue
         ET.SubElement(file_node, column).text = "true" if value is True else "false" if value is False else str(value)
+    _aspect_nodes(file_node, _stored_aspect(video_path, size))
     for kind in ("audio_tracks", "subtitle_tracks", "external_subtitles"):
         parent = ET.SubElement(root, kind)
         for track in summary.get(kind) or []:
@@ -65,6 +68,56 @@ def write(video_path, summary, size, kind=None):
     except OSError:
         existing = None
     if existing != text:
+        writes.atomic_write(target, text.encode("utf-8"))
+    return target
+
+
+def _stored_aspect(video_path, size):
+    try:
+        from curator.video import real_aspect
+
+        return real_aspect.known(video_path, size)
+    except Exception:
+        return None
+
+
+def _aspect_nodes(file_node, result):
+    for tag in ASPECT_TAGS:
+        for node in file_node.findall(tag):
+            file_node.remove(node)
+    if not result or result.get("real_aspect") is None:
+        return
+    for tag in ASPECT_TAGS:
+        value = result.get(tag)
+        if value is None:
+            continue
+        ET.SubElement(file_node, tag).text = f"{float(value):.2f}" if tag.startswith("real_aspect") else str(int(value))
+
+
+def put_aspect(video_path, size, kind, result):
+    """Add the measured real aspect ratio to the sidecar that is already there for this file (same name and size).
+    Without one nothing is written: the next probe writes the sidecar with it."""
+    if not config.writes_mediainfo(kind):
+        return None
+    target = path_for(video_path)
+    try:
+        existing = open(target, "r", encoding="utf-8").read()
+        root = ET.fromstring(existing)
+    except (OSError, ET.ParseError):
+        return None
+    file_node = root.find("file")
+    if file_node is None or (file_node.findtext("name") or "").strip() not in ("", os.path.basename(video_path)):
+        return None
+    if (file_node.findtext("size") or "").strip() != str(int(size or 0)):
+        return None
+    _aspect_nodes(file_node, result)
+    for node in root.iter():
+        node.tail = None
+        if len(node):
+            node.text = None
+    ET.indent(root, space="  ")
+    text = '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+    if text != existing:
         writes.atomic_write(target, text.encode("utf-8"))
     return target
 

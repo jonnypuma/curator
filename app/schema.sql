@@ -1241,3 +1241,18 @@ CREATE INDEX IF NOT EXISTS tv_episodes_nfo_unknown_idx ON tv_episodes (id) WHERE
 DROP TRIGGER IF EXISTS tv_episodes_nfo_changed ON tv_episodes;
 CREATE TRIGGER tv_episodes_nfo_changed BEFORE UPDATE ON tv_episodes FOR EACH ROW
     EXECUTE FUNCTION curator_video_nfo_changed('title', 'plot', 'aired', 'season_number', 'episode_number', 'rating', 'directors', 'playcount', 'user_rating', 'display_season', 'display_episode', 'resume_position', 'resume_total', 'mpaa', 'certifications', 'original_title', 'english_title', 'nfo_path');
+
+-- The real aspect ratio of a movie (the picture without black bars), measured by curator/video/real_aspect.py.
+-- Keyed by path and valid while size_bytes and mtime match the file. error holds why a file could not be measured.
+CREATE TABLE IF NOT EXISTS video_aspect (
+    path TEXT PRIMARY KEY,
+    size_bytes BIGINT,
+    mtime DOUBLE PRECISION,
+    real_aspect NUMERIC(5, 2),
+    real_aspect_alt NUMERIC(5, 2),
+    crop_width INT,
+    crop_height INT,
+    samples INT,
+    error TEXT,
+    measured_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
