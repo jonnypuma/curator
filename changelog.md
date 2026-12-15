@@ -1,5 +1,13 @@
 # Changelog
 
+## v5.2.1 — 2026-12-15 — The real aspect ratio pass stays one job
+
+- **The real aspect ratio pass no longer ends and starts again for every scan.** Each import from Radarr or Sonarr starts a short scan, and the pass ended its job at the next file, then started a new job 10 minutes later. The Jobs panel filled with cancelled *Real aspect ratio* jobs, each with a few dozen files. Now the pass waits for the scan to finish and goes on in the same job, and the job says when it is waiting. It ends only when the backlog is done or the setting is switched off.
+
+## v5.2.0 — 2026-12-15 — Saved player schedules show when Settings opens
+
+- **The saved player schedules are listed again.** Settings, Player schedules shows the saved schedules under Save schedule, each with a Remove button. The list was only drawn right after a save or a remove, so on opening Settings the space stayed empty, even though the schedules were saved and running.
+
 ## v5.1.9 — 2026-12-14 — Radarr and Sonarr keep the copy you keep
 
 - **Deleting the duplicate Radarr or Sonarr uses no longer makes them download it again.** When the copy you kept was in another folder, for example on another drive, Curator only asked the app to rescan its own folder. The app found nothing there, counted the movie or episode as missing, and downloaded it again. Now Radarr is pointed at the kept copy's folder (no files are moved) and rescans, so it uses the copy you kept. Sonarr is pointed the same way when the show is left in that one folder. When Sonarr's folder still holds other episodes, moving the series would lose them, so the window says the kept episode is outside Sonarr's folder and suggests Merge show folders. Deleting an episode's extra copy also tells Sonarr now.

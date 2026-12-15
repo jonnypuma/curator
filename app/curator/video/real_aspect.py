@@ -41,6 +41,7 @@ SAMPLE_TIMEOUT = 180
 START_DELAY_SECONDS = 300
 IDLE_SECONDS = 3600
 BUSY_SECONDS = 600
+SCAN_WAIT_SECONDS = 30      # while a scan runs, the pass looks again this often (and stays one job)
 BATCH = 25
 
 _CROP = re.compile(r"crop=(\d+):(\d+):(\d+):(\d+)")
@@ -374,9 +375,23 @@ def _busy():
         return False
 
 
+def _wait_for_scans(stop, track, done, total, title):
+    """Hold the pass while a scan runs: the scan measures its own files. False when it should end instead."""
+    shown = False
+    while _busy():
+        if (stop and stop.is_set()) or not enabled():
+            return False
+        if not shown:
+            track.update(done, f"{title} ({done}/{total}), waiting for a scan to finish", force=True)
+            shown = True
+        (stop or threading.Event()).wait(SCAN_WAIT_SECONDS)
+    return True
+
+
 def run_pass(stop=None):
-    """Measure what is waiting, as one job in the Jobs panel, until nothing is left, the setting is switched off or a
-    scan starts. Returns how many files were measured."""
+    """Measure what is waiting, as one job in the Jobs panel, until nothing is left or the setting is switched off.
+    A scan only holds the pass (it measures its own files), so one job carries the whole backlog. Returns how many
+    files were measured."""
     from curator.video import work_track
 
     total = waiting_count()
@@ -392,8 +407,8 @@ def run_pass(stop=None):
             if not rows:
                 break
             for row in rows:
-                if (stop and stop.is_set()) or not enabled() or _busy():
-                    status, why = "cancelled", "paused: a scan is running or the setting is off"
+                if (stop and stop.is_set()) or not enabled() or not _wait_for_scans(stop, track, done, total, title):
+                    status, why = "cancelled", "stopped: the setting was switched off"
                     raise StopIteration
                 measured += 1 if measure_file(row) else 0
                 done += 1

@@ -368,6 +368,8 @@ function renderSettings() {
         requestAnimationFrame(() => { body.scrollTop = scroll; });
     }
     queueSchedulePreview();
+    // The saved player schedules belong under "Save schedule" every time Settings opens, not only after a save.
+    if (typeof paintPlayerCleanSchedules === "function") paintPlayerCleanSchedules();
     syncBackupButton();
     paintStorage();
     bindGeneralRuntime();
