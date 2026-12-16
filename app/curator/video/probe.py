@@ -142,8 +142,13 @@ def combined_release(file_name, folder_name=""):
     from curator.video.naming import release_group
     from curator.video.sources import canonical_edition
 
+    from curator.video.sources import older_release_folder
+
     file_facts = filename_facts(file_name) if file_name else {}
     folder_facts = filename_facts(folder_name) if folder_name else {}
+    if file_name and folder_name and older_release_folder(file_name, folder_name):
+        # The folder may be from an earlier release that this file replaced: its edition and hybrid do not carry over.
+        folder_facts = {**folder_facts, "edition": None, "is_hybrid": False}
     source = file_facts.get("source_format") or folder_facts.get("source_format")
     group = file_facts.get("video_source") or folder_facts.get("video_source")
     edition = canonical_edition(file_facts.get("edition") or folder_facts.get("edition"))

@@ -249,16 +249,17 @@ def canonical_edition(label):
     numbered = numbered_anniversary(key)
     if numbered and _NUMBERED_ANNIVERSARY.fullmatch(key):
         return numbered                 # "50th anniversary" and "50TH_ANNIVERSARY_EDITION" are one name
+    # A name of its own keeps its characters, such as the & in Black & White Edition. Dots and underscores from a
+    # filename are word breaks.
     words = []
-    for word in key.split():
-        if word == "imax":
-            words.append("IMAX")
-        elif word == "uhd":
-            words.append("UHD")
-        elif word == "4k":
-            words.append("4K")
+    for word in re.split(r"[\s._]+", text):
+        lower = word.lower()
+        if not word:
+            continue
+        if lower in ("imax", "uhd", "4k"):
+            words.append(lower.upper())
         else:
-            words.append(word.capitalize())
+            words.append(word[:1].upper() + word[1:].lower())
     return " ".join(words) or None
 
 
@@ -277,15 +278,36 @@ def classify_edition(name):
     return None
 
 
+_RELEASE_YEAR = re.compile(r"(?:^|[ ._(\[-])(?:19|20)\d{2}(?:$|[ ._)\]-])")
+_RESOLUTION = re.compile(r"\b(?:480|576|720|1080|1440|2160|4320)[pi]\b|\b(?:4k|uhd)\b", re.IGNORECASE)
+
+
+def names_its_release(name):
+    """True when a name is a release name (a year, and a resolution or a source)."""
+    stem = _stem(os.path.basename(str(name or "")))
+    if not _RELEASE_YEAR.search(stem):
+        return False
+    return bool(_RESOLUTION.search(stem) or classify_source(stem))
+
+
 def edition_from_path(path):
-    """Edition from the file name, then the folder name when the file does not say."""
-    edition = classify_edition(os.path.basename(str(path or "")))
+    """Edition from the file name, then the folder name when the file does not say and is not a release name."""
+    name = os.path.basename(str(path or ""))
+    edition = classify_edition(name)
     if edition:
         return edition
     folder = os.path.basename(os.path.dirname(str(path or "")))
-    if not folder or folder in {".", ".."}:
+    if not folder or folder in {".", ".."} or older_release_folder(name, folder):
         return None
     return classify_edition(folder)
+
+
+def older_release_folder(file_name, folder_name):
+    """True when the folder is named after a release and the file after its own. Radarr and Sonarr keep the folder
+    of the first release when a new file replaces it, so a Directors.Cut...1080p folder can hold a standard 2160p
+    file; its edition says nothing about that file. A library folder such as "Title (Year) 50th Anniversary Edition"
+    still names the edition of the file inside."""
+    return names_its_release(file_name) and names_its_release(folder_name)
 
 
 def release_hybrid(name):

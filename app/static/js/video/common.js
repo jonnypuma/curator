@@ -311,6 +311,25 @@ function aspectText(value) {
     return toneBadge(label, "badge-aspect");
 }
 
+// "2.39" or "2.39 / 1.90" (IMAX) for the Real aspect column; "" until it is measured.
+function realAspectCell(row) {
+    const fixed = (value) => (value === null || value === undefined || value === "" || !(Number(value) > 0) ? "" : Number(value).toFixed(2));
+    const main = fixed(row && row.real_aspect);
+    if (!main) return "";
+    const alt = fixed(row && row.real_aspect_alt);
+    return alt ? `${main} / ${alt}` : main;
+}
+
+// The chip shows the real aspect ratio (the picture without black bars) once it is measured or set by hand, and the
+// shape of the encoded frame until then. A second ratio (IMAX) shows in the chip's tooltip.
+function aspectChip(row) {
+    const real = row && row.real_aspect !== null && row.real_aspect !== undefined && row.real_aspect !== "" ? Number(row.real_aspect) : NaN;
+    if (!Number.isFinite(real) || real <= 0) return aspectText(row && row.aspect_ratio);
+    const frame = String((row && row.aspect_ratio) || "").trim();
+    const tip = [realAspectText(row), frame ? `frame ${frame.includes(":") ? frame : `${Number(frame).toFixed(2)}:1`}` : ""].filter(Boolean).join(", ");
+    return `<span class="vhdr badge-aspect" title="${escapeHtml(tip)}">${escapeHtml(`${real.toFixed(2)}:1`)}</span>`;
+}
+
 function videoCodecFile(value) {
     const key = String(value || "").toLowerCase();
     if (key.includes("hevc") || key.includes("h265") || key.includes("h.265")) return "hevc.png";
@@ -993,7 +1012,7 @@ function fileChips(row) {
         : /\bimax\b/i.test(row.edition || "") ? toneBadge("IMAX", "badge-uhd") : "";
     return [
         resolutionText(row.resolution),
-        aspectText(row.aspect_ratio),
+        aspectChip(row),
         hdrMainHtml(row),
         hdrSecondaryHtml(row),
         sourceChips(row),

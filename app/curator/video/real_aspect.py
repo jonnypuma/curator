@@ -349,6 +349,8 @@ def measure_file(row):
         logger.info("real aspect ratio of %s not measured: %s", path, exc)
         return False
     _save(path, row.get("size_bytes"), row.get("mtime"), result)
+    alt = (result or {}).get("real_aspect_alt")
+    logger.info("real aspect ratio of %s: %s%s", path, (result or {}).get("real_aspect"), f" and {alt}" if alt else "")
     try:
         mediainfo_xml.put_aspect(path, row.get("size_bytes"), row.get("media_kind") or "movie", result)
     except OSError as exc:
@@ -410,9 +412,10 @@ def run_pass(stop=None):
                 if (stop and stop.is_set()) or not enabled() or not _wait_for_scans(stop, track, done, total, title):
                     status, why = "cancelled", "stopped: the setting was switched off"
                     raise StopIteration
+                # The job names the file being measured, so the Jobs panel shows what it is doing.
+                track.update(done, f"{title} ({done}/{total}): {os.path.basename(row['path'])}", force=True)
                 measured += 1 if measure_file(row) else 0
                 done += 1
-                track.update(done, f"{title} ({done}/{total})")
     except StopIteration:
         pass
     except Exception as exc:

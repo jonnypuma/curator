@@ -170,6 +170,9 @@ async function loadVideo(media, options) {
     const have = key === "sets" ? state.video.sets : key === "tv" ? state.video.shows : state.video.movies;
     if (state.video.loading[key]) {
         if (state.media === media && !have) showVideoListLoading();
+        // The load under way may have been asked before the change this one is for; read the list once more after it.
+        state.video.loadAgain = state.video.loadAgain || {};
+        state.video.loadAgain[key] = { media, options: opts };
         return;
     }
     const boot = typeof watchBoot === "function" ? watchBoot("video") : null;
@@ -205,6 +208,11 @@ async function loadVideo(media, options) {
     } finally {
         state.video.loading[key] = false;
         if (boot) boot.done();
+        const again = (state.video.loadAgain || {})[key];
+        if (again) {
+            state.video.loadAgain[key] = null;
+            setTimeout(() => loadVideo(again.media, { ...again.options, quiet: true, keepScroll: true }), 0);
+        }
     }
     if (state.media !== media) return;
     try {

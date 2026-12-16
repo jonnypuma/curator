@@ -1338,7 +1338,25 @@ async function pollVideoScrape() {
     }
     if (ticket !== state.videoScrapeTicket) return;
     applyVideoScrape(data);
-    if (videoScrapeRunning()) state.videoScrapeTimer = setTimeout(pollVideoScrape, 1500);
+    if (videoScrapeRunning() || fixMatchWaiting()) state.videoScrapeTimer = setTimeout(pollVideoScrape, 1500);
+}
+
+// A Fix Match waits for its own scrape. It may sit in the queue and run between two looks at the status, so the page
+// never sees it running; this one is recognised by its start time instead, and the list and pane are read again.
+function fixMatchWaiting() {
+    const wait = state.videoMatchWait;
+    if (wait && Date.now() > wait.until) state.videoMatchWait = null;
+    return !!state.videoMatchWait;
+}
+
+function fixMatchScrapeDone(scrape) {
+    const wait = state.videoMatchWait;
+    if (!wait || !scrape || ["running", "queued", "idle", undefined, ""].includes(scrape.status)) return false;
+    const stamp = scrape.started_at || "";
+    const ours = wait.stamp ? stamp === wait.stamp : stamp && stamp !== wait.before;
+    if (!ours || scrape.media !== wait.media) return false;
+    state.videoMatchWait = null;
+    return true;
 }
 
 function onVideoScrapeLive(snapshot) {
@@ -1364,7 +1382,8 @@ function applyVideoScrape(scrape) {
         state.videoScans.sets = { ...prevSets, ...scrape.sets, log: sLog };
     }
     const started = previous.status !== "running" && scrape.status === "running";
-    const finished = previous.status === "running" && scrape.status !== "running";
+    const matched = fixMatchScrapeDone(scrape);
+    const finished = (previous.status === "running" && scrape.status !== "running") || matched;
     const startStamp = scrape.started_at || "running";
     if (started && state.videoScrapeStarted !== startStamp) {
         state.videoScrapeStarted = startStamp;
@@ -2186,6 +2205,14 @@ async function applyFixMatch(source, sourceId, ids) {
     if (!match) return;
     const data = await api("/api/v1/match", { method: "POST", body: { kind: match.kind, id: match.id, source, source_id: String(sourceId), ids: ids || {} } });
     rememberMatchIdentity(match.kind, match.id, ids || {});
+    // Started now: its start time is in the answer. Queued: whatever scrape starts after the one shown now is ours.
+    const shown = data.scrape || {};
+    state.videoMatchWait = {
+        media: match.kind === "movie" ? "movies" : match.kind === "set" ? "sets" : "tv",
+        stamp: data.started && shown.status === "running" ? shown.started_at || "" : "",
+        before: shown.started_at || "",
+        until: Date.now() + 30 * 60 * 1000,
+    };
     if (typeof applyPeerFlags === "function" && data.peers && data.peers.length) applyPeerFlags(data.peers);
     else if (typeof renderVideoList === "function") renderVideoList();
     document.getElementById("video-match-modal").classList.add("hidden");

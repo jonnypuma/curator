@@ -1,5 +1,26 @@
 # Changelog
 
+## v5.2.6 — 2026-12-16 — A Real aspect column in the lists
+
+- **The movie and TV lists have a Real aspect column** beside Aspect. Aspect is the shape of the encoded frame and Real aspect the picture without black bars, with the second ratio after a slash for an IMAX release (2.39 / 1.90). It is empty until the video is measured, sorts by the ratio, and is chosen under Columns like any other.
+
+## v5.2.5 — 2026-12-16 — The aspect chip shows the real aspect ratio
+
+- **The aspect ratio chip in the info pane of a movie or episode shows the real aspect ratio** once it is measured or set by hand, for example 2.35:1 for a scope film encoded in a 16:9 frame that showed 1.78:1. Its tooltip gives the second ratio (IMAX) and the frame's own shape. A video not measured yet still shows the frame's ratio.
+
+## v5.2.4 — 2026-12-16 — The real aspect ratio job names its file
+
+- **The Real aspect ratio job shows which video it is measuring**, after the count in the Jobs panel, and the log has a line for each measured video with its ratio (for example *real aspect ratio of …/Manhunter….mkv: 2.39*). Before, only failures were logged.
+
+## v5.2.3 — 2026-12-16 — A kept release folder no longer names the edition
+
+- **A standard version in an old Director's Cut folder is no longer called a Director's Cut.** Radarr and Sonarr keep the folder of the first release when a new file replaces it, for example Manhunter.1986.Directors.Cut.1080p.BluRay.REMUX… holding Manhunter.1986.USA.2160p.UHD.BluRay.REMUX….mkv. Curator took the edition from the folder because the file did not name one. Now, when the folder and the file are both release names, the file speaks for itself, and the folder's edition and Hybrid mark are left out. A tidy library folder such as Lawrence of Arabia (1962) 50th Anniversary Edition still names the edition of the file inside.
+
+## v5.2.2 — 2026-12-15 — Fix Match updates the list at once, and editions keep their &
+
+- **A Fix Match updates the library tree and the info pane when its scrape is done.** When the scrape waited in the queue and ran between two looks at its status, the page never saw it running, so it never noticed the end. The tree kept the old title until the page was reloaded. Now the page waits for that Fix Match's own scrape and then reads the list and the open item again. A list reload asked for while another was loading also runs afterwards now, instead of being dropped.
+- **An edition can hold an ampersand.** Black & White Edition was saved as Black White Edition, for movies and episodes alike, because a name that is not one of the known editions was rebuilt from its letters and digits only. It now keeps its own characters.
+
 ## v5.2.1 — 2026-12-15 — The real aspect ratio pass stays one job
 
 - **The real aspect ratio pass no longer ends and starts again for every scan.** Each import from Radarr or Sonarr starts a short scan, and the pass ended its job at the next file, then started a new job 10 minutes later. The Jobs panel filled with cancelled *Real aspect ratio* jobs, each with a few dozen files. Now the pass waits for the scan to finish and goes on in the same job, and the job says when it is waiting. It ends only when the backlog is done or the setting is switched off.

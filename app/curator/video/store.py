@@ -1045,7 +1045,11 @@ FILE_BRIEF = """
     f.is_hybrid, f.dovi_profile, f.dovi_el_type, f.is_3d, f.stereo_mode, f.bit_depth, f.audio_tracks, f.subtitle_tracks,
     f.external_subtitles, f.size_bytes, f.bitrate_mbps, f.duration_seconds, f.container, f.probe_error,
     f.video_source, f.source_format, f.probed_at, f.fps, f.aspect_ratio, f.max_cll, f.max_fall, f.mtime,
-    f.integrity, f.integrity_size, f.integrity_mtime
+    f.integrity, f.integrity_size, f.integrity_mtime,
+    (SELECT a.real_aspect::float8 FROM video_aspect a WHERE a.path = f.path AND a.error IS NULL
+        AND a.size_bytes IS NOT DISTINCT FROM f.size_bytes) AS real_aspect,
+    (SELECT a.real_aspect_alt::float8 FROM video_aspect a WHERE a.path = f.path AND a.error IS NULL
+        AND a.size_bytes IS NOT DISTINCT FROM f.size_bytes) AS real_aspect_alt
 """
 
 

@@ -29,6 +29,8 @@ const MOVIE_COLUMNS = [
     { key: "width", label: "Width", width: 64, get: (m) => m.width || "", sort: (m) => m.width || 0, cls: "num" },
     { key: "height", label: "Height", width: 64, get: (m) => m.height || "", sort: (m) => m.height || 0, cls: "num" },
     { key: "aspect", label: "Aspect", width: 64, get: (m) => m.aspect_ratio || "", cls: "num" },
+    // The picture without black bars (curator/video/real_aspect.py), beside the frame's own shape.
+    { key: "real_aspect", label: "Real aspect", width: 84, get: (m) => realAspectCell(m), sort: (m) => Number(m.real_aspect) || 0, cls: "num" },
     { key: "fps", label: "FPS", width: 56, get: (m) => m.fps || "", sort: (m) => m.fps || 0, cls: "num" },
     { key: "max_cll", label: "MaxCLL", width: 68, get: (m) => m.max_cll || "", sort: (m) => Number(m.max_cll) || 0, cls: "num" },
     { key: "max_fall", label: "MaxFALL", width: 72, get: (m) => m.max_fall || "", sort: (m) => Number(m.max_fall) || 0, cls: "num" },
