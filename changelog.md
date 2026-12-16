@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.2.7 — 2026-12-16 — Trailers without a scrape, and the No trailer list corrects itself
+
+- **Download trailers asks TMDB for a trailer** when the movie, show or season has no trailer link, instead of saying "scrape it first". The link is kept on the item. When TMDB lists none, the log says so, and an item without a TMDB id is named as such.
+- **The trailer list no longer counts movies that have a trailer on disk.** An incremental scan checks trailer files only for movies it reads again, so a trailer that arrived later (Radarr's extra files, for example) was missed and the movie stayed in the list. Download trailers now corrects the mark of each item it finds a local trailer for. A deep scan corrects every item.
+
 ## v5.2.6 — 2026-12-16 — A Real aspect column in the lists
 
 - **The movie and TV lists have a Real aspect column** beside Aspect. Aspect is the shape of the encoded frame and Real aspect the picture without black bars, with the second ratio after a slash for an IMAX release (2.39 / 1.90). It is empty until the video is measured, sorts by the ratio, and is chosen under Columns like any other.

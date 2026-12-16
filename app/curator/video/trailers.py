@@ -175,6 +175,58 @@ def local_theme(folder):
     return None
 
 
+def lookup_trailer(kind, item_id):
+    """Ask TMDB for the trailer of a movie, show or season that has none stored, and keep the answer on the row, so
+    a trailer download does not need a scrape first. Returns the trailer address, or None."""
+    import asyncio
+
+    from resonance import db
+
+    from curator.scrapers.http import Client
+    from curator.scrapers.tmdb import Tmdb
+    from curator.video import config
+
+    cfg = config.current()
+    if not cfg.get("tmdb_key"):
+        return None
+    if kind == "movie":
+        row = db.fetchone("SELECT tmdb_id FROM movies WHERE id = %s", (item_id,))
+        table, tmdb_id, season = "movies", (row or {}).get("tmdb_id"), None
+    elif kind == "show":
+        row = db.fetchone("SELECT tmdb_id FROM tv_shows WHERE id = %s", (item_id,))
+        table, tmdb_id, season = "tv_shows", (row or {}).get("tmdb_id"), None
+    else:
+        row = db.fetchone("SELECT s.tmdb_id, x.season_number FROM tv_seasons x JOIN tv_shows s ON s.id = x.show_id "
+                          "WHERE x.id = %s", (item_id,))
+        table, tmdb_id, season = "tv_seasons", (row or {}).get("tmdb_id"), (row or {}).get("season_number")
+    if not str(tmdb_id or "").strip():
+        return None
+
+    async def ask():
+        client = Client()
+        try:
+            return await Tmdb(client, cfg["tmdb_key"], cfg.get("language") or "en-US", cfg.get("country") or "US").trailer(
+                kind, str(tmdb_id).strip(), season)
+        finally:
+            await client.close()
+
+    found = asyncio.run(ask())
+    if found:
+        db.execute(f"UPDATE {table} SET trailer = %s WHERE id = %s AND COALESCE(trailer, '') = ''", (found, item_id))
+    return found
+
+
+def _has_tmdb(kind, item_id):
+    from resonance import db
+
+    sql = {"movie": "SELECT tmdb_id FROM movies WHERE id = %s", "show": "SELECT tmdb_id FROM tv_shows WHERE id = %s",
+           "season": "SELECT s.tmdb_id FROM tv_seasons x JOIN tv_shows s ON s.id = x.show_id WHERE x.id = %s"}[kind]
+    try:
+        return bool(str((db.fetchone(sql, (item_id,)) or {}).get("tmdb_id") or "").strip())
+    except Exception:
+        return False
+
+
 def _note_files(kind, item_id):
     """Tell the library list that this movie or show now has the file, so the Missing filters stay right."""
     from curator.video import local_extras
@@ -351,6 +403,14 @@ def _download(kind, item_id, cfg, log, quiet_skip=False):
         raise AppError(f"{title} has no folder on disk")
     delete._guard(folder, subject["root"], subject["library"])
     existing = subject["existing"]
+    if existing and kind in {"movie", "show"}:
+        # The library list may not know about a trailer that arrived after the last check (Radarr's extra files).
+        _note_files(kind, item_id)
+    if not existing and not youtube_id(subject["remote"]):
+        try:
+            subject["remote"] = lookup_trailer(kind, item_id) or subject["remote"]
+        except Exception as exc:
+            log(f"{title}: TMDB could not be asked for a trailer ({exc})")
     video = youtube_id(subject["remote"])
     replace = False
     current = None
@@ -378,7 +438,8 @@ def _download(kind, item_id, cfg, log, quiet_skip=False):
     else:
         if not video:
             if not quiet_skip:
-                log(f"{title}: no YouTube trailer is known; scrape it first")
+                log(f"{title}: TMDB lists no YouTube trailer" if _has_tmdb(kind, item_id)
+                    else f"{title}: no YouTube trailer is known, and without a TMDB id it cannot be looked up")
             return None
         binary = ytdlp_update.binary()
     if not binary:

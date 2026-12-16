@@ -46,6 +46,16 @@ class Tmdb:
         params, headers = self._auth(params)
         return await self.client.get(f"{API}{path}", params=params, headers=headers)
 
+    async def trailer(self, kind, tmdb_id, season=None):
+        """The YouTube trailer of a movie, show or season, in the item's language or English, without a full scrape.
+        None when TMDB lists none."""
+        path = {"movie": f"/movie/{tmdb_id}/videos", "show": f"/tv/{tmdb_id}/videos",
+                "season": f"/tv/{tmdb_id}/season/{season}/videos"}.get(kind)
+        if not path or not str(tmdb_id or "").strip():
+            return None
+        data = await self._get(path, {"language": self.language, "include_video_language": f"{self.lang},en,null"})
+        return _trailer((data or {}).get("results") or [], self.lang)
+
     # Search and lookup.
 
     async def search_movie(self, query, year=None):
