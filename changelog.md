@@ -1,5 +1,9 @@
 # Changelog
 
+## v5.2.8 — 2026-12-16 — Download trailers skips wanted movies
+
+- **A wanted movie or show is skipped by Download trailers with a reason.** One that Radarr or Sonarr still wants is listed without a folder (wanted://), and the download stopped on it with "It is outside its library folder". The log now says it is not on disk yet.
+
 ## v5.2.7 — 2026-12-16 — Trailers without a scrape, and the No trailer list corrects itself
 
 - **Download trailers asks TMDB for a trailer** when the movie, show or season has no trailer link, instead of saying "scrape it first". The link is kept on the item. When TMDB lists none, the log says so, and an item without a TMDB id is named as such.

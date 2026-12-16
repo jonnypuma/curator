@@ -399,6 +399,11 @@ def _download(kind, item_id, cfg, log, quiet_skip=False):
         kind, item_id, cfg, log = "movie", kind, item_id, cfg
     subject = _subject(kind, item_id, cfg.get("extras_layout", "kodi"))
     title, folder, target = subject["title"], subject["folder"], subject["target"]
+    if str(folder or "").startswith(("wanted://", "missing://")):
+        # A movie Radarr still wants (or a show Sonarr does) is listed without a folder: there is nowhere to save to.
+        if not quiet_skip:
+            log(f"{title}: not on disk yet (wanted), so there is no folder for a trailer")
+        return None
     if not folder:
         raise AppError(f"{title} has no folder on disk")
     delete._guard(folder, subject["root"], subject["library"])
