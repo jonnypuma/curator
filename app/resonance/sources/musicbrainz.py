@@ -69,12 +69,17 @@ def _limit_requests():
 
 
 def patient(func):
-    """Run a lookup the user is waiting for: up to five tries (about ten seconds) when MusicBrainz is busy."""
+    """Run a lookup that should not fail for a busy moment: up to five tries (about ten seconds)."""
     _tries.count = 5
     try:
         return func()
     finally:
         _tries.count = None
+
+
+def no_such_id(exc):
+    """MusicBrainz answered that it does not know this id (400, 404), so asking again is no use."""
+    return isinstance(exc, musicbrainzngs.ResponseError)
 
 
 def failure(exc):
@@ -295,6 +300,19 @@ def get_release(release_id):
         return result.get("release") or {}
 
     # A box set with every recording is much larger than a search page.
+    _timeout.seconds = 45
+    try:
+        return call(run)
+    finally:
+        _timeout.seconds = None
+
+
+def releases_by_id(release_ids):
+    """Label, catalog number, barcode and status of up to 100 releases, in one request to the search index."""
+    def run():
+        result = musicbrainzngs.search_releases(query=f"reid:({' OR '.join(release_ids)})", limit=100)
+        return result.get("release-list") or []
+
     _timeout.seconds = 45
     try:
         return call(run)

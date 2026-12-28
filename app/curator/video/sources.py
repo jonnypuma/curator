@@ -74,7 +74,7 @@ EDITION_PRESETS = (
 
 _EDITIONS = (
     (r"\bimax[-\s.]?enhanced\b", "IMAX Enhanced"),
-    (r"\b(directors?[-\s.]?cut|director'?s[-\s.]?cut)\b", "Director's Cut"),
+    (r"\bdirector(?:['’]?s|[\s._]s)?[-\s.]?cut\b", "Director's Cut"),      # also "Director s Cut", an apostrophe lost
     (r"\bextended[-\s.]?cut\b", "Extended Cut"),
     (r"\bextended\b", "Extended Cut"),
     (r"\btheatrical([-\s.]?cut)?\b", "Theatrical Cut"),
@@ -99,7 +99,7 @@ _EDITIONS = (
     (r"\bspecial[-\s.]?edition\b", "Special Edition"),
     (r"\banniversary([-\s.]?edition)?\b", "Anniversary Edition"),
     (r"\bcollectors?[-\s.]?edition\b", "Collector's Edition"),
-    (r"\blimited([-\s.]?edition)?\b", "Limited Edition"),
+    (r"\blimited[-\s.]?edition\b", "Limited Edition"),       # LIMITED alone is a limited cinema release
     (r"\bdc\b", "Director's Cut"),
 )
 
@@ -107,6 +107,7 @@ _EDITIONS = (
 _EDITION_ALIASES = {
     "directors cut": "Director's Cut",
     "director cut": "Director's Cut",
+    "director s cut": "Director's Cut",
     "dc": "Director's Cut",
     "extended": "Extended Cut",
     "extended cut": "Extended Cut",
@@ -271,14 +272,44 @@ def classify_edition(name):
     """
     text = _stem(name)
     for pattern, label in _EDITIONS:
-        if _has(pattern, text):
-            if label == PLAIN_ANNIVERSARY:
-                return numbered_anniversary(text) or label
-            return label
+        match = re.search(pattern, text)
+        if not match or (match.start() == 0 and _starts_the_title(text, match.end(), label)):
+            continue
+        if label == PLAIN_ANNIVERSARY:
+            return numbered_anniversary(text) or label
+        return label
     return None
 
 
 _RELEASE_YEAR = re.compile(r"(?:^|[ ._(\[-])(?:19|20)\d{2}(?:$|[ ._)\]-])")
+# Names of a label or a format, which are also put in front of a title: Criterion.Collection.Rashomon.1950.
+_LEADING_EDITIONS = {"IMAX", "IMAX Enhanced", "Criterion", "Criterion Collection", "Vinegar Syndrome"}
+
+
+def _starts_the_title(text, end, label):
+    """True when the edition word opens a release name and more of the title follows before the year, as in
+    Uncut.Gems.2019. An edition is written after the title."""
+    if label in _LEADING_EDITIONS:
+        return False
+    year = _RELEASE_YEAR.search(text, end)
+    return bool(year and re.search(r"[a-z0-9]", text[end:year.start()]))
+
+
+def title_edition(name):
+    """The edition an earlier version read from the first word of the title (Uncut Gems), or None."""
+    text = _stem(name)
+    for pattern, label in _EDITIONS:
+        match = re.match(pattern, text)
+        if match and _starts_the_title(text, match.end(), label):
+            return label
+    return None
+
+
+def bare_limited(name):
+    """True when a name says LIMITED without Edition: a limited cinema release, or a word of the title."""
+    return re.search(r"\blimited\b(?![-\s._]*edition)", _stem(name)) is not None
+
+
 _RESOLUTION = re.compile(r"\b(?:480|576|720|1080|1440|2160|4320)[pi]\b|\b(?:4k|uhd)\b", re.IGNORECASE)
 
 

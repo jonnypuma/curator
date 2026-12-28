@@ -255,8 +255,8 @@ async def download_lyrics(body: dict | None = JsonBody):
     payload = body_dict(body)
 
     def work():
-        job, started = lyrics.start_download(payload.get("album_ids") or [], payload.get("artist_ids") or [])
-        return cleaned({**job, "started": started})
+        job, added = lyrics.start_download(payload.get("album_ids") or [], payload.get("artist_ids") or [])
+        return cleaned({**job, "started": True, "added": added})
 
     return await run(work)
 

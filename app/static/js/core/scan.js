@@ -1140,6 +1140,7 @@ const PHASE_LABELS = {
     metadata: "Metadata",
     artwork: "Artwork",
     lyrics: "Lyrics",
+    fingerprint: "Fingerprints",
     walk: "Folders and files",
     read: "Folders and files",
     lookup: "Metadata and artwork",

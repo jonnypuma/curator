@@ -670,8 +670,8 @@ _NAMED_AUDIO = (
     (re.compile(r"\bdts[.\s_-]*hd\b", re.I), "DTS-HD"),
     (re.compile(r"\b(?:lpcm|pcm)\b", re.I), "PCM"),
     (re.compile(r"\bdts\b", re.I), "DTS"),
-    (re.compile(r"\b(?:eac3|ddp|dd\+)\b", re.I), "E-AC-3"),
-    (re.compile(r"\b(?:ac3)\b", re.I), "AC3"),
+    (re.compile(r"\b(?:eac3|ddp|dd\+)\b", re.I), "Dolby Digital Plus"),
+    (re.compile(r"\b(?:ac3)\b", re.I), "Dolby Digital"),
     (re.compile(r"\baac\b", re.I), "AAC"),
     (re.compile(r"\bflac\b", re.I), "FLAC"),
 )

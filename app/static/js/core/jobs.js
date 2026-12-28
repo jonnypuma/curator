@@ -316,6 +316,7 @@ function jobLabel(kind) {
         "trash-purge": "Recycle bin clean-up",
         remove: "Remove from library",
         "nfo-write": "Write .nfo",
+        "nfo-codecs": "Audio codec in .nfo",
         "batch-edit": "Batch edit",
         mediainfo: "Media info",
         "music-delete": "Delete music",
@@ -327,7 +328,23 @@ function jobLabel(kind) {
         "artwork-many": "Artwork",
         "storage-purge": "Storage clean-up",
         "real-aspect": "Real aspect ratio",
+        "release-details": "Album label and catalog number",
     }[kind] || kind || "Job";
+}
+
+// "about 2 h 40 min left". Rounded, since the pace of the last minutes is only an estimate of the rest.
+function timeLeftText(seconds) {
+    const left = Number(seconds);
+    if (!Number.isFinite(left) || left <= 0) return "";
+    if (left < 60) return "less than a minute left";
+    const minutes = Math.round(left / 60);
+    if (minutes < 90) return `about ${minutes} min left`;
+    if (minutes < 36 * 60) {
+        const rounded = Math.round(minutes / 10) * 10;
+        const rest = rounded % 60;
+        return `about ${Math.floor(rounded / 60)} h${rest ? ` ${rest} min` : ""} left`;
+    }
+    return `about ${Math.round(minutes / 1440)} days left`;
 }
 
 function jobRow(label, job, key, media, lane) {
@@ -339,8 +356,9 @@ function jobRow(label, job, key, media, lane) {
     const counts = job.total ? `${job.processed || 0}/${job.total}` : "";
     const message = job.message || "";
     const detail = waiting ? (message || "Waiting") : (message && (!counts || message.includes(counts)) ? message : [counts, message].filter(Boolean).join(" · "));
+    const left = running ? timeLeftText(job.seconds_left) : "";
     const log = jobLogHtml(job.log || "", key);
-    const body = `<span class="job-copy"><span class="job-name"><span class="job-lane">${escapeHtml(lane || jobLane({ key, job, label }))}</span> ${escapeHtml(label)}</span><span class="job-detail">${escapeHtml(detail)}</span></span>`;
+    const body = `<span class="job-copy"><span class="job-name"><span class="job-lane">${escapeHtml(lane || jobLane({ key, job, label }))}</span> ${escapeHtml(label)}</span><span class="job-detail">${escapeHtml(detail)}</span>${left ? `<span class="job-left" title="At the pace of the last minutes, for the step that is running">${left}</span>` : ""}</span>`;
     const open = queueTab
         ? ` data-action="open-queue" data-tab="${escapeHtml(queueTab)}" title="Open the queue"`
         : (scrapeJob
@@ -406,7 +424,7 @@ function jobStatusText(key) {
     const entry = state.jobs[key] || { label: key || "Job", job: {} };
     const job = entry.job || {};
     const counts = job.total ? `${job.processed || 0}/${job.total}` : "";
-    const head = [entry.label, job.status || "idle", job.message || "", counts].filter(Boolean).join(" · ");
+    const head = [entry.label, job.status || "idle", job.message || "", counts, timeLeftText(job.seconds_left)].filter(Boolean).join(" · ");
     return job.log ? `${head}\n${job.log}` : head;
 }
 

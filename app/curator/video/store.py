@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 from curator.scrapers.merge import PLACEHOLDER_PATTERN, placeholder
 from curator.video import health, integrity
 from resonance import db
+from resonance.kept_rows import KeptRows, group_version_sql, version_sql
 from resonance.paths import like_prefix
 
 
@@ -1182,7 +1183,9 @@ def _annotate_display(row):
     return row
 
 
-def _movie_rows(where="", params=()):
+def _movie_rows(where="", params=(), every=False):
+    """every keeps a second row of the same video file; movies_json leaves those out itself, since they can only be
+    told from the whole list."""
     import time
 
     from curator.video import nfo_digest
@@ -1207,7 +1210,7 @@ def _movie_rows(where="", params=()):
         LEFT JOIN movie_sets s ON s.id = m.set_id
         LEFT JOIN movies up ON up.id = m.upgrade_source_id
         {where}
-        ORDER BY lower(COALESCE(m.sort_title, m.title)), m.year NULLS LAST
+        ORDER BY lower(COALESCE(m.sort_title, m.title)), m.year NULLS LAST, m.id
         """,
         params,
     )
@@ -1216,7 +1219,11 @@ def _movie_rows(where="", params=()):
     shaped = time.monotonic()
     from curator.video import copies
 
-    movies = copies.library_rows(movies)
+    if every:
+        for movie in movies:
+            movie.pop("file_path", None)
+    else:
+        movies = copies.library_rows(movies)
     deduped = time.monotonic()
     nfo_digest.apply("movies", movies)
     finished = time.monotonic()
@@ -1232,6 +1239,43 @@ def _movie_rows(where="", params=()):
 
 def list_movies():
     return _movie_rows()
+
+
+_kept_movies = KeptRows("movie")
+_kept_shows = KeptRows("TV")
+
+
+def _shown_roots():
+    """How each library folder is shown. The rows hold paths as shown, so a new mapping rebuilds them."""
+    from resonance.paths import display_path_fast
+    from resonance.settings import load
+
+    cfg = load()
+    return tuple(display_path_fast(root) for root in [*(cfg.get("movie_paths") or []), *(cfg.get("tv_paths") or [])])
+
+
+def movies_json():
+    """list_movies() as JSON bytes, built again only for the movies that changed (resonance/kept_rows)."""
+    from curator.video import copies
+
+    rows = db.fetchall(
+        f"""
+        SELECT m.id::text AS id, m.tmdb_id, m.imdb_id, m.title, m.year, f.path AS file_path,
+               {version_sql("m", "f", "s", "up", "a")} AS version
+        FROM movies m
+        LEFT JOIN video_files f ON f.id = m.file_id
+        LEFT JOIN movie_sets s ON s.id = m.set_id
+        LEFT JOIN movies up ON up.id = m.upgrade_source_id
+        LEFT JOIN video_aspect a ON a.path = f.path
+        ORDER BY lower(COALESCE(m.sort_title, m.title)), m.year NULLS LAST, m.id
+        """
+    )
+    shown = copies.library_rows([dict(row) for row in rows])
+
+    def build(ids):
+        return {movie["id"]: movie for movie in _movie_rows("WHERE m.id = ANY(%s::uuid[])", (ids,), every=True)}
+
+    return _kept_movies.join([(row["id"], row["version"]) for row in shown], build, stamp=_shown_roots())
 
 
 def _file(file_id):
@@ -1383,7 +1427,7 @@ def _family_nfo_shows(show_ids=None):
         db.clean(dict(row)) for row in db.fetchall(
             """
             SELECT id, show_id, nfo_path, nfo_digest, """ + nfo_digest.sig_sql("tv_seasons", "tv_seasons") + """
-            FROM tv_seasons WHERE nfo_path IS NOT NULL""" + only,
+            FROM tv_seasons WHERE nfo_path IS NOT NULL AND nfo_differs IS DISTINCT FROM FALSE""" + only,
             params,
         )
     ]
@@ -1391,7 +1435,7 @@ def _family_nfo_shows(show_ids=None):
         db.clean(dict(row)) for row in db.fetchall(
             """
             SELECT id, show_id, nfo_path, nfo_digest, """ + nfo_digest.sig_sql("tv_episodes", "tv_episodes") + """
-            FROM tv_episodes WHERE nfo_path IS NOT NULL AND NOT missing""" + only,
+            FROM tv_episodes WHERE nfo_path IS NOT NULL AND NOT missing AND nfo_differs IS DISTINCT FROM FALSE""" + only,
             params,
         )
     ]
@@ -1421,13 +1465,36 @@ def _episode_gaps(show_ids=None):
             return {}
         where += " AND e.show_id = ANY(%s)"
         params = (list(show_ids),)
+    # Episodes that look the same here (languages, thumb, quality ...) are counted in the database and come back as one
+    # row: reading every episode with its full track lists took most of the time the TV list needed.
+    def languages(column):
+        return f"(SELECT jsonb_agg(DISTINCT jsonb_build_object('lang', t->'lang')) FROM jsonb_array_elements({column}) t)"
+
+    def if_corrupt(column):
+        return f"CASE WHEN f.integrity = 'corrupt' THEN {column} END"
+
+    columns = {
+        "show_id": "e.show_id",
+        "rating_imdb": "CASE WHEN e.rating_imdb > 0 THEN 1 END",
+        "nfo_path": "CASE WHEN e.nfo_path <> '' THEN 'yes' END",
+        "plot_tba": placeholder_sql("e.plot"),
+        "artwork": "CASE WHEN jsonb_typeof(e.artwork->'thumb') = 'string' THEN jsonb_build_object('thumb', left(e.artwork->>'thumb', 1)) END",
+        "audio_tracks": languages("f.audio_tracks"),
+        "subtitle_tracks": languages("f.subtitle_tracks"),
+        "external_subtitles": languages("f.external_subtitles"),
+        **{name: f"f.{name}" for name in ("resolution", "hdr_format", "hdr_secondary", "dovi_profile", "dovi_el_type", "integrity")},
+        # integrity.corrupt() compares these only for a file marked corrupt.
+        **{name: if_corrupt(f"f.{name}") for name in ("integrity_size", "integrity_mtime", "size_bytes", "mtime")},
+    }
     rows = db.fetchall(
         f"""
-        SELECT e.show_id, e.rating_imdb, e.artwork, e.nfo_path, {placeholder_sql('e.plot')} AS plot_tba, f.audio_tracks, f.subtitle_tracks, f.external_subtitles,
-               f.resolution, f.hdr_format, f.hdr_secondary, f.dovi_profile, f.dovi_el_type,
-               f.integrity, f.integrity_size, f.integrity_mtime, f.size_bytes, f.mtime
-        FROM tv_episodes e LEFT JOIN video_files f ON f.id = e.file_id
-        {where}
+        SELECT {", ".join(columns)}, count(*)::int AS episodes
+        FROM (
+            SELECT {", ".join(f"{sql} AS {name}" for name, sql in columns.items())}
+            FROM tv_episodes e LEFT JOIN video_files f ON f.id = e.file_id
+            {where}
+        ) episode
+        GROUP BY {", ".join(columns)}
         """,
         params,
     )
@@ -1437,30 +1504,31 @@ def _episode_gaps(show_ids=None):
             "audio_tracks": row.get("audio_tracks"), "subtitle_tracks": row.get("subtitle_tracks"),
             "external_subtitles": row.get("external_subtitles"), "artwork": row.get("artwork"),
         })
+        many = int(row.get("episodes") or 1)
         count = totals.setdefault(str(row["show_id"]), dict.fromkeys(GAP_KEYS, 0))
         if not (_number(row.get("rating_imdb")) > 0):
-            count["no_imdb_count"] += 1
+            count["no_imdb_count"] += many
         if not brief["sub_langs"]:
-            count["no_subs_count"] += 1
+            count["no_subs_count"] += many
         if not any(str(lang).lower().startswith("en") for lang in brief["sub_langs"]):
-            count["no_en_subs_count"] += 1
+            count["no_en_subs_count"] += many
         if len(brief["audio_langs"]) > 1:
-            count["multi_audio_count"] += 1
+            count["multi_audio_count"] += many
         if brief["audio_unknown"] > 0:
-            count["unknown_audio_count"] += 1
+            count["unknown_audio_count"] += many
         if brief["sub_unknown"] > 0:
-            count["unknown_subs_count"] += 1
+            count["unknown_subs_count"] += many
         if "thumb" not in brief["artwork"]:
-            count["no_thumb_count"] += 1
+            count["no_thumb_count"] += many
         if not row.get("nfo_path"):
-            count["no_nfo_count"] += 1
+            count["no_nfo_count"] += many
         if row.get("plot_tba"):
-            count["plot_tba_count"] += 1
+            count["plot_tba_count"] += many
         if integrity.corrupt(row):
-            count["corrupt_count"] += 1
+            count["corrupt_count"] += many
         for key, name in QUALITY_GAPS.items():
             if EPISODE_FILTERS[name](row):
-                count[key] += 1
+                count[key] += many
     return totals
 
 
@@ -1582,7 +1650,17 @@ def tv_selection(show_ids, filters=None):
     }
 
 
-def _show_rows(where="", params=()):
+def _twins(show_ids=None):
+    from curator.video.copies import show_twins
+
+    try:
+        return show_twins(show_ids)
+    except Exception:
+        logger.exception("could not look for show folders that hold the same show")
+        return {}
+
+
+def _show_rows(where="", params=(), twins=None):
     from curator.video import nfo_digest
 
     rows = db.fetchall(
@@ -1618,7 +1696,7 @@ def _show_rows(where="", params=()):
             FROM tv_episodes e WHERE e.show_id = s.id
         ) ep ON TRUE
         {where}
-        ORDER BY lower(COALESCE(s.sort_title, s.title)), s.year NULLS LAST
+        ORDER BY lower(COALESCE(s.sort_title, s.title)), s.year NULLS LAST, s.id
         """,
         params,
     )
@@ -1634,13 +1712,8 @@ def _show_rows(where="", params=()):
     nfo_digest.apply("tv_shows", shows)
     # A refresh of a few changed shows checks only their seasons and episodes, and only their twins.
     family = _family_nfo_shows(scoped)
-    from curator.video.copies import show_twins
-
-    try:
-        twins = show_twins(scoped)
-    except Exception:
-        logger.exception("could not look for show folders that hold the same show")
-        twins = {}
+    if twins is None:
+        twins = _twins(scoped)
     for show in shows:
         others = twins.get(str(show["id"])) or []
         show["duplicate_show"] = len(others)
@@ -1657,6 +1730,28 @@ def _show_rows(where="", params=()):
 
 def list_shows():
     return _show_rows()
+
+
+def shows_json():
+    """list_shows() as JSON bytes, built again only for the shows with a change in the show, its seasons, its episodes
+    or their files (resonance/kept_rows)."""
+    twins = _twins()
+    rows = db.fetchall(
+        f"""
+        SELECT s.id::text AS id, concat({version_sql("s")}, '/', x.version, '/', e.version) AS version
+        FROM tv_shows s
+        LEFT JOIN (SELECT x.show_id, {group_version_sql("x")} AS version FROM tv_seasons x GROUP BY x.show_id) x ON x.show_id = s.id
+        LEFT JOIN (SELECT e.show_id, {group_version_sql("e", "f")} AS version
+                   FROM tv_episodes e LEFT JOIN video_files f ON f.id = e.file_id GROUP BY e.show_id) e ON e.show_id = s.id
+        ORDER BY lower(COALESCE(s.sort_title, s.title)), s.year NULLS LAST, s.id
+        """
+    )
+
+    def build(ids):
+        return {show["id"]: show for show in _show_rows("WHERE s.id = ANY(%s::uuid[])", (ids,), twins=twins)}
+
+    return _kept_shows.join([(row["id"], f"{row['version']}/{sorted(twins.get(row['id']) or [])}") for row in rows],
+                            build, stamp=_shown_roots())
 
 
 def changes(media, since):

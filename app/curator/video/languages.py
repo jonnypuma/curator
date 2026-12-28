@@ -335,11 +335,29 @@ _AUDIO_CODEC_RANK = (
     "dts-hd hra",
     "dts-hd",
     "dts",
+    "dolby digital plus",
     "e-ac-3",
     "eac3",
+    "dolby digital",
+    "ac-3",
     "ac3",
     "aac",
 )
+
+# ffprobe says "eac3" where MediaInfo says "Dolby Digital Plus". Every file shows the one name. The same pairs are
+# in schema.sql (rows saved before this) and in normalAudioCodec (common.js).
+_AUDIO_CODEC_NAMES = {
+    "ac3": "Dolby Digital", "ac-3": "Dolby Digital",
+    "eac3": "Dolby Digital Plus", "e-ac-3": "Dolby Digital Plus", "e-ac3": "Dolby Digital Plus",
+    "ddp": "Dolby Digital Plus", "dd+": "Dolby Digital Plus",
+    "aac": "AAC", "flac": "FLAC", "mp3": "MP3", "mp2": "MP2", "opus": "Opus", "vorbis": "Vorbis", "alac": "ALAC",
+}
+
+
+def audio_codec_name(label: Any) -> str:
+    """The one name an audio codec is shown and saved under: "eac3" is Dolby Digital Plus. Other labels stay."""
+    text = str(label or "").strip()
+    return _AUDIO_CODEC_NAMES.get(text.lower(), text)
 
 
 def label_audio_codec(
@@ -379,9 +397,7 @@ def label_audio_codec(
         return "DTS"
     if "pcm" in blob or codec_name.lower().startswith("pcm"):
         return "PCM"
-    if commercial:
-        return commercial
-    return fmt or codec_name or profile
+    return audio_codec_name(commercial or fmt or codec_name or profile)
 
 
 def _channel_score(raw: Any) -> float:

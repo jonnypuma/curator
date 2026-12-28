@@ -542,6 +542,7 @@ main {
 .job-lane { font-size: 0.68rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
 .job-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .job-copy .job-detail { color: var(--text-muted); font-weight: 500; }
+.job-copy .job-left { color: var(--accent); font-weight: 600; }
 #activity:not(.is-idle) {
     color: var(--text-main);
     border-color: var(--accent);
@@ -1956,16 +1957,20 @@ select option.stored-release {
 
 @media (max-width: 1100px) {
     html, body { overflow-x: hidden; max-width: 100%; }
-    body { overflow-y: auto; }
-    main { grid-template-columns: 1fr !important; height: auto; }
-    .pane-split { display: none; }
-    .pane { min-height: 320px; border-right: none; border-bottom: 1px solid var(--border); }
     .diff-pair { grid-template-columns: 1fr; }
     .proposal-fields { grid-template-columns: 1fr; }
     .dock { grid-template-columns: 1fr; max-width: 100%; }
     .dock-player, .dock-jobs { flex-wrap: wrap; max-width: 100%; }
     #player-toggle, .player-clock { width: auto; flex: 0 1 auto; min-width: 0; }
     .player-stage { flex: 1 1 120px; width: auto; max-width: 220px; }
+}
+/* Down to 800px the panes stay side by side, as on a wide window. Below it one pane shows at a time (panes.js) and
+   fills the window; a window too low for that scrolls. */
+@media (max-width: 800px) {
+    body { overflow-y: auto; }
+    main { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr); flex: 1 0 auto; height: 0; min-height: 360px; }
+    .pane-split { display: none; }
+    .pane { border-right: none; }
 }
 
 header { height: auto; min-height: 56px; padding: 8px 16px; }
@@ -3618,9 +3623,8 @@ div.job-row[data-action="open-queue"]:hover { background: var(--bg-surface-light
     stroke-linecap: round;
     stroke-linejoin: round;
 }
-/* Two-word tab names (Movie sets, TV shows, Music videos) stay on one line in the 36px switch; below 1100px the
-   header wraps and the tabs share the width instead. Checked down to 1110px wide. */
-@media (min-width: 1101px) { .media-tab span { white-space: nowrap; } }
+/* Two-word tab names (Movie sets, TV shows, Music videos) stay on one line in the 36px switch. */
+@media (min-width: 801px) { .media-tab span { white-space: nowrap; } }
 .media-tab:hover { color: var(--text-main); background: var(--bg-surface-light); }
 .media-tab[aria-selected="true"] { color: #11111b; background: var(--accent); }
 .media-tab:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 1px; }
@@ -3909,7 +3913,7 @@ body[data-media]:not([data-media="music"]) .video-stage {
     align-items: center;
 }
 .video-counts { flex: 0 0 auto; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.video-tools { display: flex; flex-wrap: nowrap; gap: 4px; width: 100%; overflow-x: auto; }
+.video-tools { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
 .video-tools .btn-ghost { padding: 4px 8px; font-size: 0.78rem; }
 .video-columns-menu {
     position: absolute; right: 10px; top: calc(100% - 2px); z-index: 30; width: 290px; max-height: 60vh; overflow: auto;
@@ -4430,13 +4434,14 @@ label.noise-field textarea { width: 100%; box-sizing: border-box; resize: vertic
     color: var(--text-main);
     border: 1px solid var(--border);
 }
-@media (max-width: 1100px) {
-    body[data-media]:not([data-media="music"]) .video-stage { grid-template-columns: 1fr; grid-template-rows: minmax(260px, 45vh) 0 auto; }
+@media (max-width: 800px) {
+    body[data-media]:not([data-media="music"]) .video-stage { grid-template-columns: minmax(0, 1fr); }
     .video-split { display: none; }
 }
 body[data-media]:not([data-media="music"]) #acoustid-btn { display: none; }
-@media (max-width: 1100px) {
-    header { flex-wrap: wrap; height: auto; }
+/* Brand, five tabs, the totals and the buttons need about 1500px side by side. Below that the tabs get their own row. */
+@media (max-width: 1750px) {
+    header { flex-wrap: wrap; height: auto; gap: 8px 16px; }
     .header-pills { order: 3; width: 100%; margin-right: 0; flex-wrap: wrap; }
     .media-switch { flex: 1 1 16rem; justify-content: space-between; }
     .media-tab { flex: 1 1 0; justify-content: center; }
@@ -4982,8 +4987,8 @@ button.btn-ghost.btn-remove.is-busy {
 }
 
 /* ---- Music Quick Filter Ribbons ---- */
-.music-ribbon-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); padding-right: 10px; }
-.music-ribbon-row .video-ribbons { flex: 1 1 auto; min-width: 0; border-bottom: 0; }
+.music-ribbon-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; border-bottom: 1px solid var(--border); padding-right: 10px; }
+.music-ribbon-row .video-ribbons { flex: 1 1 260px; min-width: 0; border-bottom: 0; }
 .music-ribbon-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 0 auto; }
 .music-ribbons {
     padding: 4px 0 2px;
@@ -5197,11 +5202,9 @@ button.vcast-item:focus-visible small { color: inherit; opacity: 0.85; }
 /* Phone layout: one music pane at a time. */
 .pane-tabs { display: none; }
 @media (max-width: 800px) {
-    body[data-media="music"] .pane-tabs { display: flex; gap: 4px; padding: 6px 8px; background: var(--bg-surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
     .pane-tabs button { flex: 1 1 0; padding: 8px 4px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-muted); font: inherit; }
     .pane-tabs button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: var(--text-main); }
     .pane-tabs button[aria-pressed="true"] { background: var(--accent); color: var(--bg-main, #000); border-color: var(--accent); }
-    body[data-media="music"] .pane { min-height: 75vh; }
     body[data-media="music"][data-pane="left"] #center-pane,
     body[data-media="music"][data-pane="left"] #right-pane,
     body[data-media="music"][data-pane="center"] #left-pane,
@@ -5215,14 +5218,65 @@ button.vcast-item:focus-visible small { color: inherit; opacity: 0.85; }
 
 .pane-video { display: none; }
 @media (max-width: 800px) {
-    .pane-tabs { display: flex; gap: 4px; padding: 6px 8px; background: var(--bg-surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+    .pane-tabs { display: flex; gap: 4px; padding: 6px 8px; background: var(--bg-surface); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    body[data-media="musicvideos"] .pane-tabs { display: none; }
     body[data-media]:not([data-media="music"]) .pane-music { display: none; }
     body[data-media]:not([data-media="music"]) .pane-video { display: inline; }
-    body[data-media]:not([data-media="music"]) .video-stage { grid-template-rows: auto; }
     body[data-media]:not([data-media="music"])[data-pane="left"] #video-center,
     body[data-media]:not([data-media="music"])[data-pane="center"] #video-left,
     body[data-media]:not([data-media="music"])[data-pane="right"] #video-left { display: none; }
-    body[data-media]:not([data-media="music"]) #video-center { min-height: 75vh; }
+}
+
+/* Phone header: brand and theme, then scan and the buttons, then five tabs with the name under the icon. The library
+   totals are left out here; the list says how many titles it has. */
+@media (max-width: 800px) {
+    header { padding: 6px 8px; gap: 6px 4px; justify-content: flex-start; }
+    header::before { content: ""; order: 2; flex: 0 0 100%; height: 0; margin-top: -6px; }        /* scan starts a new row */
+    .controls-area { display: contents; }
+    .brand { flex: 1 1 0; min-width: 0; }
+    .brand-meta { display: none; }
+    .theme-wrap, #acoustid-btn { order: 1; }
+    .theme-select { max-width: 100px; }
+    .scan-group { order: 2; flex: 1 1 120px; min-width: 0; }
+    .scan-main { flex: 1 1 auto; min-width: 0; }
+    header .icon-btn, .tools-wrap { order: 3; }
+    header .icon-btn { width: 32px; }
+    .header-pills { order: 4; overflow: visible; }
+    .video-library-stats, .batch-totals { display: none; }
+    .media-switch { flex: 1 1 100%; height: auto; }
+    .media-tab { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; padding: 4px 0; font-size: 0.66rem; line-height: 1.15; }
+    .media-tab span { white-space: nowrap; }
+}
+
+/* The Filters button: on a phone the tools, batch select and quick filters stay behind it (panes.js). */
+.phone-tools { display: none; }
+.search-line { display: flex; align-items: center; gap: 8px; }
+.search-line input { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 800px) {
+    .phone-tools { display: inline-block; flex: 0 0 auto; white-space: nowrap; }
+    .phone-tools[aria-expanded="true"], .phone-tools.has-filters { border-color: var(--accent); color: var(--accent); }
+    body:not(.phone-tools-open) .video-tools,
+    body:not(.phone-tools-open) .video-select-sort,
+    body:not(.phone-tools-open) #video-ribbons,
+    body:not(.phone-tools-open) .library-tools,
+    body:not(.phone-tools-open) .music-ribbon-row,
+    body:not(.phone-tools-open) .musicvideos-tools { display: none; }
+    /* Open, they may take half the window and scroll, so a title or two still shows under them. */
+    body.phone-tools-open .video-toolbar, body.phone-tools-open .search-box { flex: 0 0 auto; max-height: 45vh; overflow-y: auto; }
+    /* The bar of a selection: the width of the screen, and nothing of it at the edge while it is closed. */
+    .batch-bar { width: calc(100vw - 24px) !important; max-height: 60vh; overflow-y: auto; }
+    .batch-bar:not(.is-open) { visibility: hidden; }
+    .dock-jobs > #activity { flex: 1 1 0; width: auto; min-width: 0; }
+    .job-drawer { position: fixed; left: 8px; right: 8px; bottom: calc(var(--chrome-bottom, 64px) + 8px); width: auto; max-height: 65vh; }
+}
+/* The music list is the narrowest pane, so its tools fold behind the same button while the window is medium wide. */
+@media (max-width: 1100px) {
+    .search-box .phone-tools { display: inline-block; flex: 0 0 auto; white-space: nowrap; }
+    body:not(.phone-tools-open) .library-tools,
+    body:not(.phone-tools-open) .music-ribbon-row { display: none; }
+    .batch-select { flex-wrap: wrap; white-space: normal; }
+    .matrix-toolbar, .matrix-toolbar .header-actions { flex-wrap: wrap; height: auto; }
+    .vtracks { display: block; overflow-x: auto; }
 }
 
 /* The tick follows the is-on class alone, so the menu cannot show a stale mark. */
@@ -5691,6 +5745,28 @@ button.tag-pill.is-busy .activity-spin {
 .changes-list li { margin: 2px 0; overflow-wrap: anywhere; }
 /* Recycle bin: ticked rows and the count on the buttons that work on them. */
 .trash-scroll { max-height: 55vh; overflow: auto; }
+.schedule-edit [data-for] { display: none; }
+.schedule-edit[data-mode="daily"] [data-for~="daily"], .schedule-edit[data-mode="weekly"] [data-for~="weekly"],
+.schedule-edit[data-mode="monthly"] [data-for~="monthly"], .schedule-edit[data-mode="custom"] [data-for~="custom"] { display: inline-flex; align-items: center; gap: 6px; }
+.schedule-edit input[type="number"] { width: 64px; }
+#schedules-list tr.schedule-off > td:not(:last-child) { opacity: 0.7; }
+@media (max-width: 800px) {                                /* a phone shows each row as a block, so its buttons stay in view */
+    .stack-table thead { display: none; }
+    .stack-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .stack-table td, .queue-table.stack-table td.queue-fit { display: block; flex: 0 1 auto; width: auto; border: 0; padding: 2px 4px; white-space: normal; }
+    .stack-table tr > td:nth-child(2), .stack-table tr > td:nth-child(3):not(.queue-fit), .stack-table td[colspan] { flex: 1 1 100%; }
+}
+#schedules-list td:nth-child(2), #wrongtags-list td:nth-child(2), #wrongtags-list td:nth-child(3) { min-width: 12rem; }
+#editions-list td:nth-child(2) { min-width: 14rem; }      /* on a phone the table scrolls sideways instead */
+/* Tools, Needs attention: what it is on the left, a button for each library on the right. */
+.attention-row { display: flex; align-items: center; gap: 8px 16px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.attention-row > div:first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.attention-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: 0 1 auto; }
+#attention-list h3 { margin: 16px 0 4px; }
+@media (max-width: 800px) {
+    .attention-row { flex-direction: column; align-items: stretch; }
+    .attention-buttons { justify-content: flex-start; }
+}
 .trash-table tr.is-picked > td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .trash-count { margin-left: 6px; vertical-align: middle; color: inherit; background: color-mix(in srgb, currentColor 22%, transparent); }
 /* The trailer before it is played: its YouTube picture with a play button. */

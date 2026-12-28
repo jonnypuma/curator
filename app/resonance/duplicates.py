@@ -164,7 +164,12 @@ def _release_pairs(listed, only=None):
                         if type_bucket(left) != type_bucket(right):
                             continue
                         note = reason
-                        if special_pair(left, right):
+                        from resonance.quality import share_songs
+
+                        if not share_songs(left, right):
+                            note += (". They share almost no songs, so one of them is tagged as an album it is not."
+                                     " Use Fix Match on that one")
+                        elif special_pair(left, right):
                             note += (". They do not look like the same edition (another track count, or only one is"
                                      " a Deluxe or similar), so one of them may be matched to the wrong release")
                     elif not same_release_kind(left, right, "duplicate"):        # a remix album is not a copy

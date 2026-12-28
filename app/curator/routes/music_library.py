@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 
 from curator.routes.music_http import JsonBody, body_dict, cleaned, run
 from resonance import backup, db, library, profile
 
-from curator.routes.fast_json import json_reply
+from curator.routes.fast_json import encode, json_reply, list_reply
 
 router = APIRouter()
 
@@ -18,7 +18,7 @@ async def library_filter_progress():
 
 
 @router.get("/api/library")
-async def get_library(filter: str = Query("all"), q: str = Query("")):
+async def get_library(request: Request, filter: str = Query("all"), q: str = Query("")):
     library.note_filter("artists", label="Reading artists")
 
     def work():
@@ -30,26 +30,25 @@ async def get_library(filter: str = Query("all"), q: str = Query("")):
         def mark(name):
             marks.append((name, time.monotonic()))
 
-        artists = library.library(filter_name=filter, query=(q or "").strip())
+        as_of = library.clock()        # before the list is read, so a change made meanwhile is not missed
+        query = (q or "").strip()
+        if filter == "all" and not query:
+            artists = library.library_json()
+        else:
+            artists = encode(library.library(filter_name=filter, query=query))
         mark("artists")
         library.note_filter("counts", label="Counting the library")
         totals = library.totals()
         mark("totals")
         filter_counts = library.filter_counts()
         mark("filter counts")
-        payload = {
-            "artists": artists,
-            "totals": totals,
-            "filter_counts": filter_counts,
-            "as_of": library.clock(),
-            "sort_ignore_the": library.sort_ignore_the(),
-        }
         library.note_filter("sending", label="Sending the list")
-        result = json_reply(cleaned(payload))
+        result = list_reply(request, "artists", artists, totals=totals, filter_counts=filter_counts, as_of=as_of,
+                            sort_ignore_the=library.sort_ignore_the())
         mark("prepare reply")
         if marks[-1][1] - marks[0][1] > 3.0:
             steps = ", ".join(f"{marks[i + 1][0]} {marks[i + 1][1] - marks[i][1]:.1f}s" for i in range(len(marks) - 1))
-            logging.getLogger(__name__).info("music library: %d artists, %s", len(artists), steps)
+            logging.getLogger(__name__).info("music library: %s", steps)
         return result
 
     return await run(work)

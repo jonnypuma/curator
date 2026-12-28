@@ -1258,3 +1258,33 @@ CREATE TABLE IF NOT EXISTS video_aspect (
 );
 -- A real aspect ratio typed in the Edit window: measurements leave it until the file is replaced.
 ALTER TABLE video_aspect ADD COLUMN IF NOT EXISTS user_set BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- v5.3.1: audio tracks probed with ffprobe alone were saved as "ac3" or "eac3". One name per format, as in
+-- curator/video/languages.py (audio_codec_name).
+UPDATE video_files f
+   SET audio_tracks = (
+        SELECT jsonb_agg(CASE WHEN n.name IS NULL THEN t.track ELSE jsonb_set(t.track, '{codec}', to_jsonb(n.name)) END ORDER BY t.place)
+          FROM jsonb_array_elements(f.audio_tracks) WITH ORDINALITY AS t(track, place)
+          LEFT JOIN (VALUES ('ac3', 'Dolby Digital'), ('AC3', 'Dolby Digital'), ('AC-3', 'Dolby Digital'),
+                            ('eac3', 'Dolby Digital Plus'), ('EAC3', 'Dolby Digital Plus'), ('E-AC-3', 'Dolby Digital Plus'),
+                            ('aac', 'AAC'), ('flac', 'FLAC'), ('mp3', 'MP3'), ('mp2', 'MP2'), ('opus', 'Opus'),
+                            ('vorbis', 'Vorbis'), ('alac', 'ALAC')) AS n(raw, name) ON n.raw = t.track->>'codec')
+ WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.audio_tracks) AS t(track)
+                WHERE t.track->>'codec' IN ('ac3', 'AC3', 'AC-3', 'eac3', 'EAC3', 'E-AC-3', 'aac', 'flac', 'mp3', 'mp2', 'opus', 'vorbis', 'alac'));
+
+-- v5.3.6: Keep in Wrongly tagged albums. The folder name and the title that belong together (resonance/wrong_tags.py).
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS folder_title_ok TEXT;
+
+-- v5.4.3: MusicBrainz was too busy to give the label, catalog number, barcode and status (resonance/release_details.py).
+-- The first time, the albums that never got an answer are marked: they have no release status.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = current_schema() AND table_name = 'albums' AND column_name = 'release_details_due') THEN
+        ALTER TABLE albums ADD COLUMN release_details_due BOOLEAN NOT NULL DEFAULT FALSE;
+        UPDATE albums SET release_details_due = TRUE
+         WHERE COALESCE(btrim(release_status), '') = ''
+           AND (musicbrainz_release_id IS NOT NULL OR musicbrainz_release_group_id IS NOT NULL);
+    END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS albums_release_details_due_idx ON albums (id) WHERE release_details_due;

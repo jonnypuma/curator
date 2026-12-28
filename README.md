@@ -201,7 +201,7 @@ A show or season folder with no episode files is not probed for episodes. A new 
 
 **Clean artwork during a scan** (Settings, Movies and TV shows, under During a scan; off by default) runs Clean artwork as a scan stage, after the metadata and artwork lookup and before the .nfo files, for the ticked types (Fanart; Character art for shows; Extra fanart), with *Only pictures with a title or logo on them*. An incremental scan does the items it added or read again, a full or deep scan every item in the scanned folders; an item whose fanart was already picked or cleaned is skipped unless Extra fanart is ticked. The scan's progress shows a Clean artwork step, and the players get the new pictures through *Update client libraries for items with updated artwork*, which now also makes Kodi drop its cached copy of a changed picture.
 
-**Jobs, Recent.** Under Running and Waiting, the Jobs panel lists the last 30 finished jobs of every kind (file jobs such as Clean artwork, rename and integrity checks, scans, scrapes and background jobs), newest first, with Done, Failed or Stopped, when it ended, the movies, shows or episodes it worked on (the first 25 are kept, with the count) and its summary. A Kodi library update names what it scanned in its last line. **Log** opens the full log of a file job, a background job or a music scan, with Copy; movie and TV scans and scrapes keep theirs in Scan history. The last 300 file jobs are kept. Actions on a selection of several items that write files or the library also show as a job with a count while they work: Write .nfo, Batch edit, Remove from library, Update media info, Delete from disk (music and music videos), Rename music videos, track edits, combining album folders, merging artists, saving or removing several pictures, and emptying the storage folders. A tag change that rewrites .nfo files shows as Write .nfo.
+**Jobs, Recent.** A running job shows about how long it still takes, from its pace in the last 10 minutes; the lyrics job also names the song it is looking up. Under Running and Waiting, the Jobs panel lists the last 30 finished jobs of every kind (file jobs such as Clean artwork, rename and integrity checks, scans, scrapes and background jobs), newest first, with Done, Failed or Stopped, when it ended, the movies, shows or episodes it worked on (the first 25 are kept, with the count) and its summary. A Kodi library update names what it scanned in its last line. **Log** opens the full log of a file job, a background job or a music scan, with Copy; movie and TV scans and scrapes keep theirs in Scan history. The last 300 file jobs are kept. Actions on a selection of several items that write files or the library also show as a job with a count while they work: Write .nfo, Batch edit, Remove from library, Update media info, Delete from disk (music and music videos), Rename music videos, track edits, combining album folders, merging artists, saving or removing several pictures, and emptying the storage folders. A tag change that rewrites .nfo files shows as Write .nfo.
 
 **After an update** an open Curator page keeps running the scripts it was loaded with. When the page sees that the running Curator is a newer build, it shows *Curator was updated while this page was open* with **Reload** (and **Later**).
 
@@ -217,6 +217,10 @@ well, because Sonarr only reports files it adds or removes.
 **A failed player update is kept.** When a player cannot take an update, it stays in the Queue under Library updates,
 in a Failed list with what went wrong. Curator queues it again by itself the first time that player answers again,
 and **Retry failed**, **Retry**, **Remove** and **Clear failed** do the rest by hand.
+
+**An import reaches the players once.** A new or replaced file goes out with the library update at the end of the
+import, after the lookup has written its `.nfo`. Other items the import changed, such as the show of a new episode, are
+refreshed at the same moment.
 
 **Every library update says what triggered it.** Rows under Library updates in the Queue, the finished row in Recent
 library updates, and the Kodi alerts for a scan that was sent or is waiting all end with *Triggered by*, for example a
@@ -548,6 +552,12 @@ A bare `WEB` is WEB-DL. `WEBRip` and `WEB-DL` stay their own sources.
 
 `Criterion` in the middle or at the end of a file or folder name is the Criterion edition. `Criterion Collection` stays that longer name. A trailing `-Criterion` is the edition, so it is not stored as the release group. The folder name is used when the file name has no edition. An empty stored edition is filled on the next incremental scan. A stored edition that already has a value stays.
 
+`LIMITED` alone is a limited cinema release and gives no edition; `Limited Edition` written in full does. A word that opens the title, as in `Uncut.Gems.2019`, is not an edition. When the folder and the file are both release names, the folder's edition is not used, because Radarr keeps the folder of the first release when a new file replaces it.
+
+### Wrong editions
+
+**Tools, Wrong editions** lists the movies whose saved edition came from such a name, with what is saved, what it becomes and why. The sure ones are ticked. **Fix** corrects the library and the `.nfo`, and renames no file or folder. **Keep** locks the edition of a movie that is right, so it is not listed again. Locked movies and editions you typed yourself are left alone.
+
 A name that ends in `.mkv`, then more text, then another `.mkv` drops that tail before the release group is read. `Thor.Ragnarok.2017.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HEVC.HYBRID.REMUX-FraMeSToR.mkv-WtF-xpost.mkv` stores the group `FraMeSToR`. The file is not renamed. `@` is allowed inside a group token. Words in the filename-noise list, such as `xpost` and `repost`, are not a group. A copy mark or a bracket tag at the very end is dropped the same way, so `Show.S04E06.2160p.WEB.H265-PETRiFiED-xpost-Copy(1).mkv`, `...-PETRiFiED (1).mkv`, `...-PETRiFiED - Copy.mkv` and `...-PETRiFiED[rarbg].mkv` all give `PETRiFiED`.
 
 Copies of the same movie collapse by TMDB id, IMDb id, or the same title and year. A 3D copy is only grouped with other 3D copies. The row label is "N versions available". When a file replaces another, the new file is probed and edition, source, hybrid, 3D, and release group are overwritten. A non-empty title, year, plot, tagline, ratings, cast, or certification is kept, and those fields are filled when they were empty. Sidecar artwork and the `.nfo` whose name matches the old stem are renamed with the new file.
@@ -670,7 +680,29 @@ which are off until you tick them. Trailers, theme songs, extra artwork types an
 ### Tools menu
 
 The **Tools** button in the header gathers the maintenance windows (duplicates, bulk cleanup, wishlist, history,
-twin shows and twin artists) in one menu instead of buttons scattered over the analytics window.
+schedules, wrong editions, wrongly tagged albums, twin shows and twin artists) in one menu instead of buttons scattered
+over the analytics window.
+
+### Needs attention
+
+**Tools, Needs attention** shows every problem and open choice on one page, with how many there are in each library:
+
+- **Something went wrong**: services that do not answer, failed player updates, corrupt or unreadable files, failed
+  lookups, titles the last scan did not find on disk.
+- **Waiting for your choice**: titles without a match, duplicates, shows and albums in several folders, artist folders
+  that differ only by capital letters, wrongly tagged albums, wrong editions, left out files.
+- **Can be better**: possible upgrades, `.nfo` files that differ from the library, unknown audio and subtitle languages.
+
+A button opens the filter or window behind the number. Only what was found is listed. A part that could not be counted
+is named at the top. It is in the command palette as well.
+
+### Wrongly tagged albums
+
+**Tools, Wrongly tagged albums** lists the albums whose folder name and album title disagree, which often means that a
+tagger picked another release. It says why: another folder of the artist has the same title but other songs, the songs
+carry several album names, or the two names share no word that matters. Some are right after all, such as an album with
+another title in another country. **Open** shows the album, where Find metadata picks the right one, and **Keep** takes
+it off the list until its folder or title changes. The list itself changes nothing.
 
 ## Automation (Radarr, Sonarr, Bazarr, Lidarr)
 
@@ -766,7 +798,11 @@ Deleting music from disk, like a movie or episode, asks Kodi and the other playe
 
 ## Music
 
-To fetch only lyrics, right-click the albums or artists and choose **Search and download lyrics**. It runs as a background job (see Jobs), skips tracks that already have lyrics (a `.lrc` or `.txt` beside the file, or else lyrics inside the file; plain text inside the file does not count when synced lyrics are chosen), and songs for which nothing was found in the last 30 days, and changes nothing else. The library decides which songs those are, so albums with nothing to look for are left out at once and their folders are not read. Only a song that is about to be searched is looked at on disk first. After deleting a `.lrc` by hand, run a deep scan of the album, or use its Lyrics action. The Lyrics action of a single album always searches. When it ends, a notice says how many lyrics were saved, how many tracks LRCLIB has none for, how many albums already had lyrics and what failed; the Jobs panel lists each album.
+To fetch only lyrics, right-click the albums or artists and choose **Search and download lyrics**. It runs as a background job (see Jobs), skips tracks that already have lyrics (a `.lrc` or `.txt` beside the file, or else lyrics inside the file; plain text inside the file does not count when synced lyrics are chosen), and songs for which nothing was found in the last 30 days, and changes nothing else. The library decides which songs those are, so albums with nothing to look for are left out at once and their folders are not read. Only a song that is about to be searched is looked at on disk first. After deleting a `.lrc` by hand, run a deep scan of the album, or use its Lyrics action. The Lyrics action of a single album always searches. When it ends, a notice says how many lyrics were saved, how many tracks LRCLIB has none for, how many albums already had lyrics and what failed; the Jobs panel lists each album. A second download joins the one that is running.
+
+**Label and catalog number of a new album.** An import takes them from the matched MusicBrainz release, with the barcode, country and release status. When MusicBrainz is too busy to answer, the album is marked, and a job (*Album label and catalog number* in Jobs) asks again every half hour until it has an answer. After the update to 5.4.3 the job also checks, one time, every matched album in the library that lacks a label, catalog number or barcode. Only blank fields are filled in. Many digital releases have no catalog number at MusicBrainz, so theirs stays blank.
+
+**Lyrics after an import.** The missing lyrics of an album Lidarr imported are searched in the same job once the import is done, so the import and the player update do not wait for them. When a download is running already, the new album goes next.
 
 **Lyrica (optional).** Curator can take lyrics from [Lyrica](https://github.com/Wilooper/Lyrica), a lyrics service you run next to Curator, which tries lrcmux, NetEase, Megalobiz, YouTube Music, Musixmatch and Genius in turn. Add the `lyrica` service from `docker-compose.yml.example` (it is there, commented out), set `LYRICA_URL=http://lyrica:7860` in `.env` or the Lyrica address under Settings → Music → Lyrics, choose the order of its sources there and press **Test Lyrica**. With an address set, Lyrica is asked first for every track and LRCLIB only when Lyrica has no lyrics, or only plain text while synced lyrics are chosen. Curator asks Lyrica at most once every 1.5 seconds; the notice at the end of the download says how many lyrics came from it.
 
@@ -882,7 +918,12 @@ Each target has a **Test** button. A failed call to Trakt, Radarr, Sonarr, Lidar
 
 ## Sync
 
-The **Sync** tab in Settings consolidates all scheduled and external-sync settings:
+**Tools, Schedules** lists everything Curator does on a timer with its next run, the next one first: library scans,
+player updates and cleans, the backup, the library digest, saved filter actions, Trakt and watched sync, and the IMDb
+data. The time of a scan, player or backup schedule is changed there, and a scan or player schedule removed. One that
+does not run says why.
+
+The **Schedules** tab in Settings is where schedules are added, with the other sync settings:
 
 - **Library scan schedules** for music, movies, and TV are moved here from the General tab.
 - **Trakt** connection and sync options (previously under Integrations) are here.
@@ -1024,8 +1065,9 @@ whatever its spelling. The `.nfo` is a Kodi `<musicvideo>` file beside the video
 ## Keyboard and small screens
 
 Ctrl+K opens the command palette, `?` the shortcuts sheet, `/` focuses the filter, Alt+1 to Alt+5 switch library (Music, Movies, Movie sets, TV shows, Music videos),
-Ctrl+A selects all visible rows and Esc closes the top window. Below 800 px wide the Music view shows one pane at a
-time, chosen with the Library, Albums and Details tabs.
+Ctrl+A selects all visible rows and Esc closes the top window. Up to 800 px wide every library shows one pane at a
+time, chosen with the tabs under the header (Library, Albums and Details in Music), and the filters, batch select,
+sorting and tools sit behind a **Filters** button that shows how many filters are on.
 
 ## Development
 

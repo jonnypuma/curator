@@ -2,7 +2,7 @@ import re
 from html import unescape
 
 from resonance import settings
-from resonance.sources.client import get_json
+from resonance.sources.client import get_json, refusal
 
 SIZES = [
     ("mega", 600),
@@ -23,15 +23,27 @@ def _largest(images):
     return None, None
 
 
+# Error numbers that are about the artist or album asked for (6: it could not be found). Every other one is about the
+# key or the account (10 an invalid key, 26 a suspended one, 29 too many requests), so it is shown in Settings.
+_NOT_FOUND = {6, 7}
+
+
+def _ask(params):
+    """Last.fm's answer, or {} when it has none. It can turn a request down with any HTTP status, also 200."""
+    data = get_json("https://ws.audioscrobbler.com/2.0/", {**params, "format": "json"})
+    number, message = (data.get("error"), data.get("message")) if isinstance(data, dict) else refusal()
+    if number and number not in _NOT_FOUND:
+        from resonance.connections import note
+
+        note("lastfm", f"the request was refused: {message or f'error {number}'}")
+    return data if isinstance(data, dict) and not number else {}
+
+
 def album_image(artist, title):
     key = (settings.load().get("lastfm_key") or "").strip()
     if not key or not artist or not title:
         return None
-    data = get_json(
-        "https://ws.audioscrobbler.com/2.0/",
-        {"method": "album.getinfo", "api_key": key, "artist": artist, "album": title, "format": "json"},
-    )
-    album = (data or {}).get("album") or {}
+    album = _ask({"method": "album.getinfo", "api_key": key, "artist": artist, "album": title}).get("album") or {}
     url, edge = _largest(album.get("image"))
     if not url:
         return None
@@ -43,11 +55,8 @@ def album_text(artist, title):
     key = (settings.load().get("lastfm_key") or "").strip()
     if not key or not artist or not title:
         return {}
-    data = get_json(
-        "https://ws.audioscrobbler.com/2.0/",
-        {"method": "album.getinfo", "api_key": key, "artist": artist, "album": title, "autocorrect": "1", "format": "json"},
-    )
-    album = (data or {}).get("album") or {}
+    data = _ask({"method": "album.getinfo", "api_key": key, "artist": artist, "album": title, "autocorrect": "1"})
+    album = data.get("album") or {}
     from resonance.fields import title_without_type
     from resonance.textcheck import same_title
 
@@ -83,14 +92,13 @@ def artist_info(name, mbid=None):
     key = (settings.load().get("lastfm_key") or "").strip()
     if not key or not (mbid or name):
         return {}
-    params = {"method": "artist.getinfo", "api_key": key, "format": "json"}
+    params = {"method": "artist.getinfo", "api_key": key}
     if mbid:
         params["mbid"] = str(mbid)
     else:
         params["artist"] = name
         params["autocorrect"] = "1"
-    data = get_json("https://ws.audioscrobbler.com/2.0/", params)
-    return (data or {}).get("artist") or {}
+    return _ask(params).get("artist") or {}
 
 
 def is_disambiguation(text):
@@ -143,11 +151,7 @@ def artist_image(name):
     key = (settings.load().get("lastfm_key") or "").strip()
     if not key or not name:
         return None
-    data = get_json(
-        "https://ws.audioscrobbler.com/2.0/",
-        {"method": "artist.getinfo", "api_key": key, "artist": name, "format": "json"},
-    )
-    artist = (data or {}).get("artist") or {}
+    artist = _ask({"method": "artist.getinfo", "api_key": key, "artist": name}).get("artist") or {}
     url, edge = _largest(artist.get("image"))
     if not url:
         return None

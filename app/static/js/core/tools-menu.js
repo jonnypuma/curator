@@ -1,11 +1,15 @@
 // The Tools menu in the header: every library tool in one place.
 
 const TOOLS_OPEN = {
+    "tools-attention": () => openAttention(),
     "tools-wishlist": () => openWishlist(),
     "tools-cleanup": () => openCleanup(),
     "tools-history": () => openActivityHistory(),
     "tools-changes": () => openWhatsChanged(),
     "tools-leftout": () => openLeftOut(),
+    "tools-editions": () => openWrongEditions(),
+    "tools-wrongtags": () => openWrongTags(),
+    "tools-schedules": () => openSchedules(),
     "tools-showmerge": () => openTwinAll(),
     "tools-splitalbums": () => openSplitAlbums(),
     "tools-health": () => openPlayerHealth(),

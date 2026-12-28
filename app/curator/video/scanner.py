@@ -176,7 +176,10 @@ def status(include_log=True, media=None):
         snapshot["scans"] = scans
         parked = _paused_view(include_log)
     if live_running:
+        from resonance import eta
+
         snapshot["pace"] = scan_pace.snapshot()
+        eta.stamp(snapshot, f"video-scan:{snapshot.get('started_at')}")
     if parked:
         snapshot["paused_scan"] = parked
     try:

@@ -28,6 +28,27 @@ document.addEventListener("click", (event) => {
     if (tab) showPane(tab.dataset.paneTab);
 });
 
+// The Filters button of the phone layout: the tools, batch select and quick filters of the list stay behind it.
+function togglePhoneTools() {
+    const open = document.body.classList.toggle("phone-tools-open");
+    document.querySelectorAll(".phone-tools").forEach((button) => button.setAttribute("aria-expanded", open ? "true" : "false"));
+    showPane("left");                 // the list has another height now
+}
+
+// How many filters are on: with the bar folded away, the button is the only sign that the list is not whole.
+function phoneFilterCount() {
+    if (document.body.dataset.media === "music") return musicFilters().length;
+    return document.querySelectorAll("#video-ribbons .vribbon.is-on").length;
+}
+
+function paintPhoneTools() {
+    const count = phoneFilterCount();
+    document.querySelectorAll(".phone-tools").forEach((button) => {
+        button.textContent = count ? `Filters (${count})` : "Filters";
+        button.classList.toggle("has-filters", count > 0);
+    });
+}
+
 // Opening an artist or album moves to the pane that shows it; picking a track moves to its details.
 // Movies, shows, seasons, episodes and sets use two panes: the list and the details. A refresh of the open item
 // (keepScroll or force) must not pull the phone away from the list.
@@ -50,6 +71,10 @@ document.addEventListener("DOMContentLoaded", () => {
     followToPane("openSeason", "center", "video", 2);
     followToPane("openEpisode", "center", "video", 1);
     followToPane("openSet", "center", "video");
-    new MutationObserver(() => showPane("left")).observe(document.body, { attributes: true, attributeFilter: ["data-media"] });
+    new MutationObserver(() => { showPane("left"); paintPhoneTools(); }).observe(document.body, { attributes: true, attributeFilter: ["data-media"] });
+    ["video-ribbons", "music-ribbons"].forEach((id) => {
+        const bar = document.getElementById(id);
+        if (bar) new MutationObserver(paintPhoneTools).observe(bar, { childList: true });
+    });
     showPane("left");
 });

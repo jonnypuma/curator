@@ -1,5 +1,92 @@
 # Changelog
 
+## v5.4.3 — 2026-12-28 — New albums get their label and catalog number after all
+
+- **An album that was imported while MusicBrainz was busy kept a blank label, catalog number, barcode and release status.** The import asked twice within a second and nothing asked again, because later scans only look at new and changed albums. The import now asks up to five times, about ten seconds in all.
+- **An album that still got no answer is asked for again.** A job named Album label and catalog number looks every half hour for such albums, waits while a music scan runs, and stops when MusicBrainz stays busy. It fills in blank fields only, in the library, the files and the `.nfo`. Locked albums are left alone.
+- **Albums already in the library are caught up the same way**, two minutes after the update: those with a MusicBrainz match and no release status. That includes albums whose release id was only in the files.
+- **Every other matched album without a label, catalog number or barcode is checked once**, 100 albums per request, and the job reads the details of those MusicBrainz has more for. No full or deep scan is needed. The check goes on where it stopped when MusicBrainz is busy or Curator restarts.
+- **The label Lidarr wrote into the files is used** when MusicBrainz gives none. Only a full scan did that before.
+- Many digital releases have no catalog number at MusicBrainz. Those stay blank.
+
+## v5.4.2 — 2026-12-26 — One page for everything that needs attention
+
+- **Tools, Needs attention shows every problem and open choice on one page**, with how many there are in each library. A button opens the filter or window it sits behind. It covers services that do not answer, failed player updates, corrupt and unreadable files, failed lookups, titles that were not found on disk or have no match, duplicates, shows and albums in several folders, wrong editions, wrongly tagged albums, left out files, possible upgrades, `.nfo` files that differ and unknown languages.
+- Only what was found is listed. A part that could not be counted is named, so it does not look as if nothing is wrong.
+
+## v5.4.1 — 2026-12-26 — The wrong audio codec in older .nfo files is corrected
+
+- **Versions before 5.3.1 wrote `ac3` for Dolby Digital Plus and `truehd` for Atmos without TrueHD into the `.nfo`**, so Kodi showed the wrong audio logo. A job named Audio codec in .nfo corrects these files once, after the update. It changes only the codec names. Locked items and files with another number of audio tracks than the library knows are left alone, and nothing is written when `.nfo` files are turned off.
+- The corrected movies are refreshed in the players when *Update client libraries for items with updated metadata* is on for movies. Episodes are not, because there can be thousands; they follow with their next refresh.
+- A folder that is offline at that moment is tried again after the next start.
+
+## v5.4.0 — 2026-12-26 — One player update per replaced file
+
+- **A movie or episode that Radarr or Sonarr replaces reaches the players once.** The import's scan told Kodi at once and its library update told it again a few seconds later. Kodi also read the folder before the new `.nfo` was written. The new file now comes with the library update alone.
+- Other items the scan changed, such as the show of a new episode, are refreshed after the lookup has written its `.nfo`. A cancelled or failed import still sends them.
+
+## v5.3.9 — 2026-12-26 — A Lidarr import does not wait for lyrics
+
+- **The lyrics of an imported album are searched in the Lyrics download job, after the import.** An import took up to seven minutes for them, or 18 for a double album, while the next imports waited and the players did not know the new album. An album that comes in while a lyrics download runs goes next in it.
+- **A second lyrics download joins the one that is running** and the notice says how many albums were added.
+- The scan log counts the time for fingerprints and lyrics by themselves. It was added to Write .nfo.
+
+## v5.3.8 — 2026-12-26 — The library lists load faster
+
+- **Movies, TV and Music open much sooner.** Curator keeps the finished rows of each list and builds only those again that changed. With 6,200 movies, 2,100 shows and 29,000 albums the server answers in half a second to 1.3 seconds instead of 7 to 13, measured on a PC. The first list after a start takes 3 to 8 seconds; Curator prepares all three in the background. The kept rows take about 60 MB of memory for a library of that size.
+- What counts as changed comes from the database itself, so a change made anywhere shows on the next load.
+- The TV list counts its episodes in the database instead of reading the track lists of every episode.
+
+## v5.3.7 — 2026-12-26 — A refused key is said, and not asked again
+
+- **A site that refuses a request says why under Settings**, for example Last.fm with an API key that is not valid. The message was skipped by mistake, so Last.fm failed on every album and nothing told you.
+- **A refused request is not repeated.** Each one was tried three times with 3 seconds of waiting. After a refused key the site is left alone for a minute.
+- Error messages no longer contain the address of the request, which could hold the key.
+
+## v5.3.6 — 2026-12-24 — A list of wrongly tagged albums
+
+- **Tools, Wrongly tagged albums lists albums whose folder name and album title disagree**, such as a folder named Offering with the title Ticket to Ride. It says why: another folder of the artist has the same title but other songs, the songs carry several album names, or the two names share no word that matters. A folder that gives only the artist, like 1973 - Dylan, is listed when its year is another one or another folder has that title. Years, editions, disc numbers, roman numerals, accents and names in another alphabet do not count as a difference.
+- **Open shows the album**, where Find metadata picks the right one. **Keep** takes an album that is right off the list until its folder or title changes. Nothing is changed from the list, and locked albums are not on it.
+
+## v5.3.5 — 2026-12-24 — One page for all schedules
+
+- **Tools, Schedules lists everything Curator does on a timer, the next run first**: library scans, player updates and cleans, the backup, the library digest, saved filter actions, Trakt and player watched sync, and the IMDb data. One that does not run says why, for example that Kodi is not set up.
+- **The time of a scan, player or backup schedule is changed there**: every day, every week, every month or a crontab. Scan and player schedules can be removed, and the scans and the backup turned on or off. The others have a button to their settings.
+
+## v5.3.4 — 2026-12-24 — The phone shows the titles first
+
+- **On a phone the filters, batch select, sorting and tools sit behind one Filters button** beside the search box. It shows how many filters are on.
+- **All five libraries, Tools and Settings are in view.** Music videos and Settings were pushed off the right edge.
+- The bar of a selection in Music fills the width of the screen, and the Jobs panel fits it.
+
+## v5.3.3 — 2026-12-24 — Windows of medium width
+
+- **Between 800 and 1100 px the lists fill the window again.** They shrank to a few rows with an empty area under them.
+- **Up to 1750 px the library tabs and totals have a row of their own**, so none is cut off, and the buttons above a list wrap to a second line instead of scrolling out of view. Up to 1100 px the music list has the Filters button too.
+
+## v5.3.2 — 2026-12-24 — Jobs show the time left and the current song
+
+- **A running job shows about how long it still takes**, from its pace in the last 10 minutes. It appears after 20 seconds, once two items are done.
+- **The lyrics job names the song it is looking up**, for example lyrics 4 of 9: Sweet Emotion. One song can take a minute, and with only the album in view the job looked stuck.
+
+## v5.3.1 — 2026-12-24 — One name per audio format
+
+- **ac3 and eac3 show as Dolby Digital and Dolby Digital Plus**, and aac, flac and mp3 in capitals, also for files scanned before. The names already saved are corrected at the first start.
+- **The .nfo now says eac3 for Dolby Digital Plus, and for Atmos without TrueHD.** They were written as ac3 and truehd. Files written before keep the old name until they are written again.
+- Dolby Digital no longer ranks below AAC when Curator picks the default audio track.
+
+## v5.3.0 — 2026-12-24 — Wrong movie editions are found and corrected
+
+- **Tools, Wrong editions lists movies saved with an edition that their file does not have**, with what is saved, what it becomes and why. The sure ones are ticked. Fix corrects the library and the .nfo as a job in the Jobs panel, and renames nothing. Keep locks the edition of a movie that is right, so it is not listed again. Locked movies and editions typed by hand are left alone. When the .nfo cannot be written, or Write .nfo on edit is off, the corrected edition is locked so that a deep scan does not read the old one back.
+- **LIMITED in a release name is no longer a Limited Edition.** It means a limited cinema release (Agora.2009.LIMITED.PROPER.DVDRip) or is a word of the title (The Darjeeling Limited). Limited Edition written in full still is one.
+- **A title that opens with an edition word gives no edition**, such as Uncut Gems or ReMastered: Devil at the Crossroads.
+- **Director s Cut, with the apostrophe lost, is read as Director's Cut.**
+- **The padlock of a field in Edit locks again.** Since 5.1.8 it answered with an error when a field was locked by hand; unlocking worked.
+
+## v5.2.9 — 2026-12-16 — Albums with other songs are not copies
+
+- **Two albums that share almost no songs are no longer called copies of each other**, whatever their tags say. A tagger that picked the wrong release can tag a whole album as another one: Bob Dylan's Dylan (1973) tagged as Saved, so Curator offered the FLAC Saved as an upgrade of it. Duplicate and upgrade pairs now need at least 30% of the smaller album's songs in the other (a Remastered note does not count). Albums tagged with the same MusicBrainz release that share no songs keep their Duplicate pill, and the window says one of them is tagged as an album it is not. Fix Match corrects that one. The marks are worked out again at the next music scan.
+
 ## v5.2.8 — 2026-12-16 — Download trailers skips wanted movies
 
 - **A wanted movie or show is skipped by Download trailers with a reason.** One that Radarr or Sonarr still wants is listed without a folder (wanted://), and the download stopped on it with "It is outside its library folder". The log now says it is not on disk yet.

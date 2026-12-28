@@ -362,11 +362,13 @@ function videoCodecText(value) {
     return value ? toneBadge(value, videoCodecClass(value)) : "";
 }
 
-// E-AC-3, eac3, DD+ and Dolby Digital Plus are one format; show it under one name everywhere.
+// E-AC-3, eac3, DD+ and Dolby Digital Plus are one format; show it under one name everywhere (languages.py does the
+// same for what is saved).
 function normalAudioCodec(value) {
     const text = String(value || "").trim();
     if (/^(e-?ac-?3|ddp|dd\+|dolby digital plus)$/i.test(text)) return "Dolby Digital Plus";
-    return text;
+    if (/^(ac-?3|dolby digital)$/i.test(text)) return "Dolby Digital";
+    return { aac: "AAC", flac: "FLAC", mp3: "MP3", mp2: "MP2", opus: "Opus", vorbis: "Vorbis", alac: "ALAC" }[text] || text;
 }
 
 function audioCodecBadge(value) {
@@ -376,7 +378,7 @@ function audioCodecBadge(value) {
     const pairs = [
         ["truehd atmos", "dolby_atmos.svg"], ["atmos", "dolby_atmos.svg"], ["dts:x", "dts_x.jpg"], ["dts-x", "dts_x.jpg"],
         ["dts-hd ma", "dtshd_ma.png"], ["dts-hd hra", "dtshd_hra.png"], ["dts-hd", "dts-hd.png"],
-        ["truehd", "dolbytruehd.png"], ["dolby digital plus", "eac3.png"], ["e-ac-3", "eac3.png"], ["eac3", "eac3.png"], ["ac-3", "dolbydigital.png"],
+        ["truehd", "dolbytruehd.png"], ["dolby digital plus", "eac3.png"], ["e-ac-3", "eac3.png"], ["eac3", "eac3.png"], ["dolby digital", "dolbydigital.png"], ["ac-3", "dolbydigital.png"],
         ["ac3", "dolbydigital.png"], ["aac", "AAC_original.png"], ["flac", "flac_white.png"], ["opus", "opus.png"],
         ["vorbis", "vorbis.png"], ["mp3", "mp3.jpg"], ["pcm", "pcm.png"], ["dts", "dts.png"],
     ];

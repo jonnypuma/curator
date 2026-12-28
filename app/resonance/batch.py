@@ -111,7 +111,9 @@ def current_job():
     )
     if not row:
         return {"status": "idle", "message": "Idle", "processed": 0, "total": 0, "log": ""}
-    return row
+    from resonance import eta
+
+    return eta.stamp(row, f"batch:{row.get('id')}")
 
 
 def _note_work(chosen, count):
@@ -314,14 +316,16 @@ def lookup_state():
 
 
 def lookup_job():
+    from resonance import eta
+
     state = lookup_state()
-    return {
+    return eta.stamp({
         "status": state.get("status") or "idle",
         "message": state.get("message") or "Idle",
         "processed": state.get("processed") or 0,
         "total": state.get("total") or 0,
         "log": state.get("log") or "",
-    }
+    }, "lookup")
 
 
 def start_lookup(album_ids, mode):

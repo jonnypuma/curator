@@ -1,4 +1,6 @@
 """Library tools: bulk duplicate cleanup, activity history, integrity schedule, disk alert and the upgrade wishlist."""
+import uuid
+
 from fastapi import APIRouter
 from pydantic import BaseModel
 
@@ -41,6 +43,14 @@ def cleanup_run(body: CleanupRun):
     return bulk_cleanup.status()
 
 
+@router.get("/attention")
+def attention_counts():
+    """Tools, Needs attention: the counts the page cannot make from its own lists."""
+    from curator import attention
+
+    return attention.counts()
+
+
 class LeftOutPaths(BaseModel):
     paths: list[str] = []
 
@@ -66,6 +76,48 @@ def left_out_allow(body: LeftOutPaths):
     if not allowed:
         raise AppError("That file is no longer in the list", 404)
     return {"allowed": allowed, "queued": queued}
+
+
+class EditionIds(BaseModel):
+    ids: list[str] = []
+
+
+@router.get("/wrong-editions")
+def wrong_edition_list():
+    """Movies saved with an edition their file does not have."""
+    from curator.video import wrong_editions
+
+    return wrong_editions.items()
+
+
+@router.post("/wrong-editions/fix")
+def wrong_editions_fix(body: EditionIds):
+    """Correct the edition of the chosen movies, in the library and in their .nfo."""
+    from curator.video import work_track, wrong_editions
+
+    ids = _movie_ids(body.ids)
+    with work_track.job("edition-fix", f"Correcting the edition of {len(ids)} movies", len(ids)):
+        return wrong_editions.fix(ids)
+
+
+@router.post("/wrong-editions/keep")
+def wrong_editions_keep(body: EditionIds):
+    """The saved edition is right: lock it, so it is not listed again and nothing changes it."""
+    from curator.video import wrong_editions
+
+    return {"kept": wrong_editions.keep(_movie_ids(body.ids))}
+
+
+def _movie_ids(values):
+    ids = []
+    for value in values:
+        try:
+            ids.append(str(uuid.UUID(str(value))))
+        except ValueError as exc:
+            raise AppError("Unknown movie", 400) from exc
+    if not ids:
+        raise AppError("Choose a movie first", 400)
+    return list(dict.fromkeys(ids))
 
 
 @router.get("/changes")
@@ -229,6 +281,77 @@ def twin_artists_restore(body: ShowPair):
     from resonance import library
 
     return {"artists": library.restore_artist_twins(body.left_id, body.right_id)}
+
+
+class AlbumIds(BaseModel):
+    ids: list[str] = []
+
+
+@router.get("/wrong-tags")
+def wrong_tag_list():
+    """Albums whose folder name and album title disagree."""
+    from resonance import wrong_tags
+
+    return wrong_tags.items()
+
+
+@router.post("/wrong-tags/keep")
+def wrong_tags_keep(body: AlbumIds):
+    """The title is right: not listed again until the folder or the title changes."""
+    from curator.routes.scrape import _uuid
+    from resonance import wrong_tags
+
+    return {"kept": wrong_tags.keep([str(_uuid(album)) for album in body.ids])}
+
+
+class ScheduleChange(BaseModel):
+    key: str
+    mode: str
+    time: str = "03:00"
+    weekday: int = 0
+    day: int = 1
+    cron: str = ""
+
+
+class ScheduleKey(BaseModel):
+    key: str
+
+
+class ScheduleSwitch(BaseModel):
+    what: str
+    on: bool
+
+
+@router.get("/schedules")
+def schedules_list():
+    """Every schedule with its next run, the next one first."""
+    from curator import schedules
+
+    return schedules.listed()
+
+
+@router.post("/schedules/change")
+def schedules_change(body: ScheduleChange):
+    from curator import schedules
+
+    schedules.change(body.key, {"mode": body.mode, "time": body.time, "weekday": body.weekday, "day": body.day, "cron": body.cron})
+    return schedules.listed()
+
+
+@router.post("/schedules/remove")
+def schedules_remove(body: ScheduleKey):
+    from curator import schedules
+
+    schedules.remove(body.key)
+    return schedules.listed()
+
+
+@router.post("/schedules/switch")
+def schedules_switch(body: ScheduleSwitch):
+    from curator import schedules
+
+    schedules.switch(body.what, body.on)
+    return schedules.listed()
 
 
 @router.get("/journeys")

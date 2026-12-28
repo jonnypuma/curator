@@ -452,6 +452,18 @@ def save(patch):
     return normalized
 
 
+def change(fields):
+    """Write only these settings and leave the rest of settings.json as it is.
+
+    save() is for the Settings form: it checks every library folder and drops the entries of one that is gone from
+    the lists. A change of one setting elsewhere must do neither, also while a folder is offline."""
+    with _lock:
+        raw = _read_raw()
+        clean = _normalize({**raw, **fields})
+        raw.update({key: clean[key] for key in fields})
+        atomic_write(settings_path(), json.dumps(raw, indent=2) + "\n", binary=False)
+
+
 def _refuse_own_folders(previous, normalized):
     """A newly added library folder may not be, hold, or sit inside Curator's config, cache or data folder.
 

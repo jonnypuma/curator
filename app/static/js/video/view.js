@@ -572,7 +572,7 @@ function videoRightWidth() {
 function applyVideoPanes() {
     const stage = document.getElementById("video-stage");
     if (!stage || state.media === "music") return;
-    if (window.innerWidth <= 1100) {
+    if (isPhoneWidth()) {
         stage.style.gridTemplateColumns = "";
         return;
     }
@@ -590,7 +590,7 @@ function bindVideoSplit() {
         localStorage.setItem("curator.videoRight", JSON.stringify(state.video.right));
     };
     handle.addEventListener("mousedown", (event) => {
-        if (event.button !== 0 || window.innerWidth <= 1100) return;
+        if (event.button !== 0 || isPhoneWidth()) return;
         const origin = event.clientX;
         const start = videoRightWidth();
         const move = (ev) => {

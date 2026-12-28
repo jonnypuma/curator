@@ -190,12 +190,53 @@ def release_kind(album):
 def same_release_kind(left, right, purpose="duplicate"):
     """Singles match singles, studio albums match studio albums, a remix album matches only remix albums (always).
     A special release (Deluxe and the like, or a different number of tracks) matches the regular release only when
-    Settings, Music counts special releases for this relation: purpose "duplicate" or "upgrade"."""
+    Settings, Music counts special releases for this relation: purpose "duplicate" or "upgrade". Two albums that
+    share hardly any songs are never copies, whatever their tags say."""
     if release_kind(left) != release_kind(right):
         return False
     if special_pair(left, right) and not special_allowed(purpose):
         return False
-    return True
+    return share_songs(left, right)
+
+
+# Song titles per album, read once per album for a short while (a duplicate pass asks about the same albums often).
+SONG_SHARE = 0.3                    # the smaller album must have this share of its songs in the other
+_SONGS_SECONDS = 120
+_songs_cache = {}
+
+
+def _song_titles(album_id):
+    from resonance import db
+    from resonance.fields import norm_name
+
+    key = str(album_id or "")
+    if not key:
+        return set()
+    now = time.monotonic()
+    hit = _songs_cache.get(key)
+    if hit and now - hit[0] < _SONGS_SECONDS:
+        return hit[1]
+    try:
+        rows = db.fetchall("SELECT title FROM tracks WHERE album_id = %s", (key,))
+    except Exception:
+        return set()
+    titles = {norm_name(row.get("title")) for row in rows} - {""}
+    if len(_songs_cache) > 5000:
+        _songs_cache.clear()
+    _songs_cache[key] = (now, titles)
+    return titles
+
+
+def share_songs(left, right):
+    """False when two albums have their songs known and share almost none of them: one is tagged as an album it is
+    not (a tagger that picked the wrong release), so they are not copies of each other. True when either is unknown."""
+    left_id, right_id = (left or {}).get("id"), (right or {}).get("id")
+    if not left_id or not right_id or str(left_id) == str(right_id):
+        return True
+    mine, theirs = _song_titles(left_id), _song_titles(right_id)
+    if not mine or not theirs:
+        return True
+    return len(mine & theirs) >= SONG_SHARE * min(len(mine), len(theirs))
 
 
 def is_single(album):

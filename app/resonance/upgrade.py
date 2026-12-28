@@ -637,6 +637,13 @@ def silence_dismissed_albums(conn=None, limit=None):
     return cleared
 
 
+def _sharing_songs(group):
+    """The copies of a group that share songs with another copy in it (quality.share_songs)."""
+    from resonance.quality import share_songs
+
+    return [peer for peer in group if any(other is not peer and share_songs(peer, other) for other in group)]
+
+
 def _duplicate_groups(rows, release_types=None):
     """MusicBrainz release groups and same-quality title groups that earn a Duplicate pill."""
     from resonance.fields import norm_name
@@ -662,6 +669,7 @@ def _duplicate_groups(rows, release_types=None):
         for peer in group:
             by_kind.setdefault(copy_kind(peer, "duplicate"), []).append(peer)
         for kind_group in by_kind.values():
+            kind_group = _sharing_songs(kind_group) if len(kind_group) > 1 else kind_group
             if len(kind_group) < 2:
                 continue
             ranks = {int(peer.get("quality_rank") or 0) for peer in kind_group}
@@ -683,6 +691,7 @@ def _same_quality_copies(by_title):
         for peer in group:
             by_kind.setdefault(copy_kind(peer, "duplicate"), []).append(peer)
         for kind_group in by_kind.values():
+            kind_group = _sharing_songs(kind_group) if len(kind_group) > 1 else kind_group
             if len(kind_group) < 2:
                 continue
             ranks = {int(peer.get("quality_rank") or 0) for peer in kind_group}

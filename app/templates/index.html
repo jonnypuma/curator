@@ -110,11 +110,15 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.7 2.7-2.4-.6-.6-2.4z"/></svg>
                 </button>
                 <div id="tools-menu" class="scan-menu hidden" role="menu">
+                    <button type="button" class="group-item" role="menuitem" data-action="tools-attention">Needs attention</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-wishlist">Upgrade wishlist</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-cleanup">Bulk duplicate cleanup…</button>
+                    <button type="button" class="group-item" role="menuitem" data-action="tools-schedules">Schedules</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-journeys">Follow imports</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-changes">What changed</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-leftout">Left out files</button>
+                    <button type="button" class="group-item" role="menuitem" data-action="tools-editions">Wrong editions</button>
+                    <button type="button" class="group-item" role="menuitem" data-action="tools-wrongtags">Wrongly tagged albums</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-showmerge">Merge show folders</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-splitalbums">Combine split albums</button>
                     <button type="button" class="group-item" role="menuitem" data-action="tools-health">Player health</button>
@@ -147,8 +151,9 @@
                     <input id="musicvideos-filter" type="search" placeholder="Filter by artist, title, album or year" autocomplete="off">
                     <label class="choice"><input type="checkbox" id="musicvideos-dupes"> Duplicates only</label>
                     <label class="choice"><input type="checkbox" id="musicvideos-corrupt"> Corrupt only</label>
+                    <button type="button" class="btn-ghost phone-tools" data-action="phone-tools" aria-expanded="false" title="Tools, batch select and filters">Filters</button>
                 </div>
-                <div class="job-actions">
+                <div class="job-actions musicvideos-tools">
                     <button type="button" data-action="musicvideos-add" disabled title="Add a folder with the media type Music videos under Settings, General, first. The download is saved there.">+ Add from YouTube</button>
                     <button type="button" class="btn-ghost" data-action="musicvideos-scan" data-mode="incremental">Scan</button>
                     <button type="button" class="btn-ghost" data-action="musicvideos-scan" data-mode="full">Full scan</button>
@@ -196,6 +201,7 @@
                         <label class="sr-only" for="video-filter">Filter</label>
                         <input id="video-filter" type="search" placeholder="Filter titles, years, codecs, IDs…">
                         <span id="video-stage-counts" class="muted video-counts"></span>
+                        <button type="button" class="btn-ghost phone-tools" data-action="phone-tools" aria-expanded="false" title="Tools, batch select and filters">Filters</button>
                     </div>
                     <div class="video-select-sort">
                     <div id="video-batch-select" class="batch-select" hidden>
@@ -236,7 +242,10 @@
         <section class="pane" id="left-pane">
             <div class="search-box">
                 <label class="sr-only" for="artist-search">Search artists</label>
-                <input id="artist-search" type="search" placeholder="Filter artists, albums, or MBID...">
+                <div class="search-line">
+                    <input id="artist-search" type="search" placeholder="Filter artists, albums, or MBID...">
+                    <button type="button" class="btn-ghost phone-tools" data-action="phone-tools" aria-expanded="false" title="Tools, batch select and filters">Filters</button>
+                </div>
                 <div class="library-tools">
                     <div class="library-tools-main">
                         <div class="batch-select">
@@ -1336,6 +1345,74 @@
             </div>
         </div>
     </div>
+    <div id="editions-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="editions-title">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h2 id="editions-title">Wrong editions</h2>
+                <button type="button" class="btn-ghost" data-close="editions-modal">Close</button>
+            </div>
+            <div class="modal-body">
+                <p class="muted">Movies saved with an edition that their file does not have. Fix corrects it in the library and in the .nfo; no file or folder is renamed. Keep locks the edition of a movie that is right, so it is not listed again.</p>
+                <p id="editions-summary" class="muted" aria-live="polite"></p>
+                <div class="job-actions">
+                    <select id="editions-reason" aria-label="Reason"></select>
+                    <button type="button" class="btn-ghost" data-action="editions-refresh">Refresh</button>
+                    <button type="button" id="editions-fix" class="btn-primary" data-action="editions-fix" disabled>Fix selected</button>
+                </div>
+                <div id="editions-list"></div>
+            </div>
+        </div>
+    </div>
+    <div id="attention-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="attention-title">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h2 id="attention-title">Needs attention</h2>
+                <button type="button" class="btn-ghost" data-close="attention-modal">Close</button>
+            </div>
+            <div class="modal-body">
+                <div class="job-actions">
+                    <button type="button" class="btn-ghost" data-action="attention-refresh">Refresh</button>
+                    <span id="attention-status" class="muted" role="status"></span>
+                </div>
+                <div id="attention-list"></div>
+            </div>
+        </div>
+    </div>
+    <div id="wrongtags-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wrongtags-title">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h2 id="wrongtags-title">Wrongly tagged albums</h2>
+                <button type="button" class="btn-ghost" data-close="wrongtags-modal">Close</button>
+            </div>
+            <div class="modal-body">
+                <p class="muted">Albums whose folder name and album title disagree, which often means the files got the tags of another album. Some are right after all: Keep takes those off the list until the folder or the title changes. Open shows the album, where Find metadata picks the right one. Nothing is changed from here.</p>
+                <p id="wrongtags-summary" class="muted" aria-live="polite"></p>
+                <div class="job-actions">
+                    <select id="wrongtags-reason" aria-label="Reason"></select>
+                    <button type="button" class="btn-ghost" data-action="wrongtags-refresh">Refresh</button>
+                </div>
+                <div id="wrongtags-list"></div>
+            </div>
+        </div>
+    </div>
+    <div id="schedules-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="schedules-title">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h2 id="schedules-title">Schedules</h2>
+                <button type="button" class="btn-ghost" data-close="schedules-modal">Close</button>
+            </div>
+            <div class="modal-body">
+                <p class="muted">Everything Curator does on a timer, the next run first. <span id="schedules-zone"></span></p>
+                <div class="job-actions">
+                    <label class="choice"><input type="checkbox" id="schedules-scans"> Run the scan schedules</label>
+                    <label class="choice"><input type="checkbox" id="schedules-backup"> Run the backup</label>
+                    <button type="button" class="btn-ghost" data-action="schedules-refresh">Refresh</button>
+                    <button type="button" class="btn-ghost" data-action="schedules-settings" data-tab="sync">Add a schedule…</button>
+                </div>
+                <div id="schedules-list"></div>
+            </div>
+        </div>
+    </div>
     <div id="changes-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="changes-title">
         <div class="modal-content modal-wide">
             <div class="modal-header">
@@ -2111,7 +2188,7 @@
     {% for name in [
         'core/ui-sync', 'core/constants', 'core/state', 'core/events', 'core/api', 'music/library', 'core/scan', 'core/scan-log',
         'music/tree', 'music/columns', 'music/center', 'music/collab', 'music/split-albums', 'music/editor', 'music/match', 'music/artwork', 'music/artist-actions',
-        'music/batch', 'core/settings', 'core/folders', 'core/settings-tabs', 'core/video-settings', 'core/pattern-builder', 'core/music-pattern-builder', 'video/subtitles-find', 'core/about', 'core/player-health', 'core/trash', 'core/orphans', 'core/disk', 'core/musicvideos', 'core/cleanup', 'core/activity-history', 'core/whats-changed', 'core/left-out', 'core/wishlist', 'core/twins', 'core/compare', 'core/journeys', 'core/tools-menu', 'core/imdb-data', 'core/outbound', 'core/panes', 'core/vgrid', 'core/restore', 'core/insights', 'core/automation', 'core/trakt', 'core/setup', 'core/actions', 'core/keyboard', 'core/jobs', 'music/tools', 'music/lyrics-editor',
+        'music/batch', 'core/settings', 'core/folders', 'core/settings-tabs', 'core/video-settings', 'core/pattern-builder', 'core/music-pattern-builder', 'video/subtitles-find', 'core/about', 'core/player-health', 'core/trash', 'core/wrong-editions', 'core/wrong-tags', 'core/attention', 'core/schedules', 'core/orphans', 'core/disk', 'core/musicvideos', 'core/cleanup', 'core/activity-history', 'core/whats-changed', 'core/left-out', 'core/wishlist', 'core/twins', 'core/compare', 'core/journeys', 'core/tools-menu', 'core/imdb-data', 'core/outbound', 'core/panes', 'core/vgrid', 'core/restore', 'core/insights', 'core/automation', 'core/trakt', 'core/setup', 'core/actions', 'core/keyboard', 'core/jobs', 'music/tools', 'music/lyrics-editor',
         'core/layout', 'music/cells', 'core/menus', 'music/badges', 'core/palette', 'core/util',
         'core/media', 'video/common', 'video/duplicates', 'video/selection', 'video/scan', 'video/movies', 'video/sets', 'video/tv', 'video/edit', 'video/scrape', 'video/files', 'video/languages', 'video/tags', 'video/list-keys', 'video/sub_sync', 'video/view',
         'core/live', 'boot'

@@ -1,4 +1,5 @@
 import logging
+import re
 import threading
 import time
 from urllib.parse import urlsplit
@@ -42,10 +43,34 @@ def _retry_delay(response, status):
     return max(0.5, min(seconds, 120.0))
 
 
-def _pause(seconds):
+def _pause(seconds, url=None):
+    from resonance import calltime
     from resonance.sources.pace import _sleep
 
     _sleep(seconds)
+    if url:
+        calltime.note(calltime.site(url), seconds, waiting=seconds, calls=0)       # shown with the site, not as "other"
+
+
+def plain_error(exc):
+    """Why a request failed, without its address: the text of a connection error holds the API key."""
+    if isinstance(exc, requests.Timeout):
+        return "it did not answer in time"
+    if isinstance(exc, requests.ConnectionError):
+        return "it could not be reached"
+    return re.sub(r"\?\S*", "", str(exc))[:200] or type(exc).__name__
+
+
+def _refusal(response):
+    """(error number, message) of a reply that turns the request down, as Last.fm and others write it."""
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return None, ""
+    message = body.get("message") or body.get("error message") or ""
+    return body.get("error"), str(message).strip()[:160]
 
 
 def _origin(url):
@@ -64,6 +89,7 @@ def get_json(url, params=None, headers=None):
     from resonance.jobs import ScanCancelled
 
     _answer.failed = True          # until the site has answered
+    _answer.refusal = (None, "")
     if _origin_down(url):
         return None
     last = None
@@ -80,7 +106,7 @@ def get_json(url, params=None, headers=None):
             if status in (429, 503):
                 if attempt < 2:
                     logger.info("backing off %s after HTTP %s", url, status)
-                    _pause(_retry_delay(response, status))
+                    _pause(_retry_delay(response, status), url)
                     continue
                 _mark_down(url)
                 logger.info("giving up on %s after HTTP %s", url, status)
@@ -88,8 +114,20 @@ def get_json(url, params=None, headers=None):
 
                 note_url(url, f"{_origin(url)} answered HTTP {status}")
                 return None
-            if status >= 400:
-                raise requests.HTTPError(f"{status} for {url}")
+            if 400 <= status < 500:
+                # Asking again gives the same answer. A refused key is said once and asked for again after a minute.
+                number, message = _refusal(response)
+                logger.info("%s answered HTTP %s%s", _origin(url), status, f": {message}" if message else "")
+                if status in (401, 403):
+                    from resonance.connections import note_url
+
+                    _mark_down(url, 60)
+                    note_url(url, f"the request was refused (HTTP {status}{': ' + message if message else ''}). Check the API key.")
+                else:
+                    _answer.refusal = (number, message)
+                return None
+            if status >= 500:
+                raise requests.HTTPError(f"HTTP {status}")
             from resonance.connections import clear_url
 
             clear_url(url)
@@ -99,22 +137,24 @@ def get_json(url, params=None, headers=None):
         except ScanCancelled:
             raise
         except Exception as exc:
-            last = exc
-            logger.info("request failed %s: %s", url, exc)
+            last = plain_error(exc)
+            logger.info("request failed %s: %s", url, last)
             if attempt < 2:
-                _pause(1.0 + attempt)
-                continue
-            return None
-    logger.info("request failed %s: %s", url, last)
+                _pause(1.0 + attempt, url)
     from resonance.connections import note_url
 
-    note_url(url, f"{_origin(url)}: {last}")
+    note_url(url, f"no answer after three tries: {last}")
     return None
 
 
 def no_answer():
     """True when this thread's last get_json got no answer at all, which is not the same as "not found"."""
     return bool(getattr(_answer, "failed", False))
+
+
+def refusal():
+    """(error number, message) when this thread's last get_json was turned down for what it asked, else (None, "")."""
+    return getattr(_answer, "refusal", (None, ""))
 
 
 def host_down(url):

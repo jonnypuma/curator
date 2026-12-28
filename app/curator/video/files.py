@@ -75,7 +75,9 @@ def status(include_log=True):
         snapshot["result"] = dict(_state["result"])
         if include_log:
             snapshot["log"] = "\n".join(_log)
-    return snapshot
+    from resonance import eta
+
+    return eta.stamp(snapshot, f"files:{snapshot.get('started_at') or snapshot.get('op')}")
 
 
 def running():

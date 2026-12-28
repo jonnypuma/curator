@@ -170,6 +170,15 @@ async def _startup(loop):
             from resonance import nfo_state as _nfo_state
 
             _nfo_state.start()
+            from curator.video import nfo_codecs as _nfo_codecs
+
+            _nfo_codecs.start()
+            from resonance import release_details as _release_details
+
+            _release_details.start()
+            from resonance import kept_rows as _kept_rows
+
+            _kept_rows.start()
         except Exception:
             logger.exception("could not work out the collaboration folders at start-up")
         try:

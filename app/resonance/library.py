@@ -12,6 +12,7 @@ from psycopg.types.json import Json
 from resonance import completeness, db, history, tags
 from resonance.errors import AppError
 from resonance.fields import clean_text, contains_pattern, genre_name, mbid_list, normalize_track_update, opt_uuid, opt_uuid_loose, release_type
+from resonance.kept_rows import KeptRows, group_version_sql, version_sql
 from resonance.paths import assert_readable
 
 logger = logging.getLogger(__name__)
@@ -226,6 +227,12 @@ def _all_of(results):
     return kept
 
 
+def _many_artist_roots():
+    from resonance.paths import music_roots, path_kind
+
+    return [root.rstrip("/") for root in music_roots() if path_kind(root) != "artist"]
+
+
 def library(filter_name="all", query="", artist_ids=None):
     """The music tree. artist_ids limits it to those artists (a refresh after an edit); the filter still applies.
 
@@ -246,9 +253,7 @@ def library(filter_name="all", query="", artist_ids=None):
         params.append(db.uuid_array(list(artist_ids)))
     # A library path that holds many artists is not an artist itself, so a row sitting on it
     # (left over from an earlier layout) is never listed.
-    from resonance.paths import music_roots, path_kind
-
-    many = [root.rstrip("/") for root in music_roots() if path_kind(root) != "artist"]
+    many = _many_artist_roots()
     if many:
         clauses.append("(a.path IS NULL OR rtrim(a.path, '/') <> ALL(%s))")
         params.append(many)
@@ -408,7 +413,7 @@ def library(filter_name="all", query="", artist_ids=None):
                a.wikipedia_url, a.created_at, a.updated_at, a.nfo_stale IS TRUE AS nfo_stale{discography_column}
         FROM artists a
         {where}
-        ORDER BY lower(a.name)
+        ORDER BY lower(a.name), a.id
         """,
         params,
     )
@@ -443,7 +448,7 @@ def library(filter_name="all", query="", artist_ids=None):
         FROM albums
         LEFT JOIN albums AS src ON src.id = albums.upgrade_source_id
         WHERE albums.artist_id = ANY(%s::uuid[])
-        ORDER BY COALESCE(albums.original_year, albums.release_year) NULLS LAST, lower(albums.title)
+        ORDER BY COALESCE(albums.original_year, albums.release_year) NULLS LAST, lower(albums.title), albums.id
         """,
         (db.uuid_array([row["id"] for row in artists]),),
     )
@@ -517,6 +522,36 @@ def library(filter_name="all", query="", artist_ids=None):
             "library list: artists query %.1fs (%d), albums query %.1fs (%d), building the list %.1fs",
             t_artists - t_start, len(artists), t_albums - t_artists, len(albums), t_end - t_albums)
     return result
+
+
+_kept_artists = KeptRows("music")
+
+
+def library_json():
+    """library() for the whole library as JSON bytes, built again only for the artists with a change in the artist, an
+    album or an album's upgrade source (resonance/kept_rows)."""
+    many = _many_artist_roots()
+    twins = artist_twin_ids()
+    rows = db.fetchall(
+        f"""
+        SELECT a.id::text AS id, a.name, concat({version_sql("a")}, '/', al.version) AS version
+        FROM artists a
+        LEFT JOIN (
+            SELECT al.artist_id, {group_version_sql("al", "src", extra="bad.album_id")} AS version
+            FROM albums al
+            LEFT JOIN albums src ON src.id = al.upgrade_source_id
+            LEFT JOIN (SELECT DISTINCT album_id FROM tracks WHERE audio_flag = 'corrupt') bad ON bad.album_id = al.id
+            GROUP BY al.artist_id
+        ) al ON al.artist_id = a.id
+        WHERE a.path IS NULL OR rtrim(a.path, '/') <> ALL(%s)
+        ORDER BY lower(a.name), a.id
+        """,
+        (many,),
+    )
+    ignore_the = sort_ignore_the()
+    rows = sorted(rows, key=lambda row: artist_sort_key(row.get("name"), ignore_the))
+    order = [(row["id"], f"{row['version']}/{sorted(twins.get(row['id']) or [])}") for row in rows]
+    return _kept_artists.join(order, lambda ids: {str(row["id"]): row for row in library(artist_ids=ids)})
 
 
 def refresh_scope(album_ids=(), artist_ids=()):
@@ -709,12 +744,12 @@ def fill_missing_audio(albums, limit=AUDIO_INLINE_LIMIT):
     return filled
 
 
-def store_missing_release_fields(roots=None):
+def store_missing_release_fields(roots=None, album_ids=None):
     """Copy blank album release fields from tags already stored on tracks.
 
     roots limits it to the albums under those library paths that still have a blank field, so a full scan of one
-    folder reads the tags of that folder's tracks only. None looks at every album."""
-    album_ids = None
+    folder reads the tags of that folder's tracks only. album_ids limits it to those albums. Without either it looks
+    at every album."""
     if roots:
         album_ids = _albums_with_blank_release_fields(roots)
         if not album_ids:
@@ -725,6 +760,11 @@ def store_missing_release_fields(roots=None):
     _fill_majority_text("barcode", "barcode", album_ids)
     _fill_majority_text("release_status", "releasestatus", album_ids)
     _fill_majority_text("release_status", "musicbrainz_albumstatus", album_ids)
+    store_release_ids(album_ids)
+
+
+def store_release_ids(album_ids=None):
+    """Copy blank MusicBrainz release and release group ids from the tags of the tracks. None looks at every album."""
     _fill_majority_uuid("musicbrainz_release_group_id", "musicbrainz_releasegroupid", album_ids)
     _fill_majority_uuid("musicbrainz_release_id", "musicbrainz_albumid", album_ids)
 

@@ -48,6 +48,10 @@ def _country_code(value):
     return None
 
 
+class LookupLater(AppError):
+    """MusicBrainz was busy or out of reach. The same request can work later."""
+
+
 def _reraise_cancel(exc):
     from resonance.jobs import ScanCancelled
 
@@ -694,12 +698,14 @@ def _blank_tag_values(current, wanted):
     return blank
 
 
-def fill_stored_release(album_id):
+def fill_stored_release(album_id, patient=True):
     """Copy blank MusicBrainz fields for the release id already stored on the album.
 
     Titles, artist names, and disc or track numbers that are already on the file stay
-    as they are. An album with no release id is left alone.
+    as they are. An album with no release id is left alone. When MusicBrainz cannot answer now, the album is
+    marked and asked for again later (release_details). patient asks up to five times before that.
     """
+    from resonance import release_details
     from resonance.paths import assert_library_writable
 
     album, artist, tracks = _context(album_id)
@@ -707,13 +713,17 @@ def fill_stored_release(album_id):
         return 0
     release_id = opt_uuid_loose(album.get("musicbrainz_release_id"))
     if not release_id:
+        release_details.set_due(album, False)
         return 0
     assert_library_writable(album.get("path") or "")
     try:
-        release = musicbrainz.get_release(release_id)
+        release = musicbrainz.patient(lambda: musicbrainz.get_release(release_id)) if patient else musicbrainz.get_release(release_id)
     except Exception as exc:
         _reraise_cancel(exc)
-        raise AppError(f"MusicBrainz lookup failed: {exc}", 502) from exc
+        later = not musicbrainz.no_such_id(exc)
+        release_details.set_due(album, later)
+        raise (LookupLater if later else AppError)(f"MusicBrainz lookup failed: {exc}", 502) from exc
+    release_details.set_due(album, False)
     if not release:
         return 0
     group = release.get("release-group") or {}

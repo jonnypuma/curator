@@ -142,9 +142,10 @@ def _columns(table):
 
 
 def sig_sql(table, alias):
-    """A column for a list query: md5 of every column the fingerprint reads, computed in the database."""
+    """A column for a list query: md5 of every column the fingerprint reads, computed in the database. Only for a row
+    whose answer (nfo_differs) is not known: apply() reads it for no other."""
     columns = ", ".join(f"{alias}.{column}" for column in _columns(table))
-    return f"md5(ROW({columns})::text) AS nfo_sig, {alias}.nfo_differs"
+    return f"CASE WHEN {alias}.nfo_differs IS NULL THEN md5(ROW({columns})::text) END AS nfo_sig, {alias}.nfo_differs"
 
 
 def _full_rows(table, ids):

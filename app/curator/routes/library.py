@@ -17,7 +17,7 @@ from resonance.errors import AppError
 from resonance.library import clock
 from resonance import thumbs
 
-from curator.routes.fast_json import json_reply
+from curator.routes.fast_json import list_reply
 
 router = APIRouter()
 
@@ -38,20 +38,9 @@ def _found(item):
 
 
 @router.get("/movies")
-def movies():
-    import logging
-    import time
-
-    started = time.monotonic()
-    rows = store.list_movies()
-    built = time.monotonic() - started
-    payload = db.clean({"movies": rows, "as_of": clock()})
-    total = time.monotonic() - started
-    if total > 3.0:
-        logging.getLogger(__name__).info(
-            "movie list: %d movies, %.1fs to build (query, paths, .nfo check), %.1fs to prepare the reply",
-            len(rows), built, total - built)
-    return json_reply(payload)
+def movies(request: Request):
+    as_of = clock()             # before the list is read, so a change made meanwhile is asked for again, not missed
+    return list_reply(request, "movies", store.movies_json(), as_of=as_of)
 
 
 @router.get("/library/changes")
@@ -109,8 +98,9 @@ def movie_set(set_id: str):
 
 
 @router.get("/tv/shows")
-def shows():
-    return json_reply(db.clean({"shows": store.list_shows(), "as_of": clock()}))
+def shows(request: Request):
+    as_of = clock()
+    return list_reply(request, "shows", store.shows_json(), as_of=as_of)
 
 
 class TvSelectionBody(BaseModel):

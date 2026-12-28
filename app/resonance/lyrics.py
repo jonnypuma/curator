@@ -1,4 +1,5 @@
 import os
+import threading
 
 from resonance import db
 from resonance.errors import AppError
@@ -90,8 +91,6 @@ def fetch_album(album_id, only_missing=False, on_progress=None):
     asking = _asking(mode)
     total = len(tracks)
     for index, track in enumerate(tracks, start=1):
-        if on_progress:
-            on_progress(f"lyrics {index} of {total}: {track.get('title') or 'untitled'}")
         tags = track.get("tags") or {}
         if only_missing:
             if (track.get("lyrics_type") or "none") != "none" or track.get("lyrics_inside") in _inside_enough(mode):
@@ -106,6 +105,9 @@ def fetch_album(album_id, only_missing=False, on_progress=None):
         if only_missing and _found_on_disk(track, mode):
             skipped += 1
             continue
+        # Only the songs that are looked up are named: one lookup can take a minute, the skipped ones take no time.
+        if on_progress:
+            on_progress(f"lyrics {index} of {total}: {track.get('title') or 'untitled'}")
         track_artist = track.get("artist_name") or (artist["name"] if artist else "")
         # Lyrica first when it is set up; LRCLIB when Lyrica has nothing, or only plain text while synced is wanted.
         result = lyrica.fetch(track_artist, track.get("title")) if lyrica.enabled() else None
@@ -188,12 +190,81 @@ def download_summary(written, albums, counts):
     return ", ".join(parts)
 
 
+class _Download:
+    """The running lyrics download. An album can still be added to it: an import puts its album next in line, a second
+    download asked for on the page goes to the end."""
+
+    def __init__(self, ids, complete, recent, asked_for):
+        self.ids = list(ids)
+        self.at = 0                 # how many albums are done or being searched
+        self.asked_for = asked_for
+        self.job = None
+        self.labels = {}
+        self.counts = {"missing": 0, "complete": complete, "recent": recent, "failed": 0, "unreachable": False}
+
+
+_download = None                    # one download at a time, so the lyrics sites are never asked from two jobs at once
+_guard = threading.Lock()
+
+
+def _add(ids, first=False):
+    """Add albums to the running download, inside _guard. Returns how many were not waiting in it already."""
+    from resonance import artwork, job_resume
+
+    waiting = set(_download.ids[_download.at:])
+    fresh = [album_id for album_id in ids if album_id not in waiting]
+    if not fresh:
+        return 0
+    place = _download.at if first else len(_download.ids)
+    _download.ids[place:place] = fresh
+    _download.asked_for += len(fresh)
+    _download.labels.update(artwork._labels_for(fresh, "albums"))
+    db.execute("UPDATE work_jobs SET total = %s WHERE id = %s", (len(_download.ids), _download.job["id"]))
+    job_resume.remember(_download.job["id"], "missing-lyrics", _download.ids)
+    return len(fresh)
+
+
+def _begin(ids, complete, recent, asked_for, message):
+    """Start a download, inside _guard. The caller starts its thread once it has let go of the lock."""
+    global _download
+    from resonance import artwork, job_resume, jobs
+
+    download = _Download(ids, complete, recent, asked_for)
+    download.job = jobs.begin_work("missing-lyrics", message, len(ids))
+    download.labels = artwork._labels_for(ids, "albums")
+    job_resume.remember(download.job["id"], "missing-lyrics", ids)
+    _download = download
+    return download
+
+
+def _start_thread(download):
+    threading.Thread(target=lambda: _run(download), name="missing-lyrics", daemon=True).start()
+
+
+def after_import(album_id):
+    """Search the missing lyrics of an imported album in a job of its own, so the import (and the player update that
+    follows it) does not wait for them: one song can take half a minute. Returns True when a song is searched."""
+    from resonance import artwork
+
+    ids = albums_to_search([str(album_id)])[0]
+    if not ids:
+        return False
+    started = None
+    with _guard:
+        if _download is not None:
+            _add(ids, first=True)
+        else:
+            label = next(iter(artwork._labels_for(ids, "albums").values()), "an imported album")
+            started = _begin(ids, 0, 0, 1, f"Searching and downloading lyrics for {label}")
+    if started:
+        _start_thread(started)
+    return True
+
+
 def start_download(album_ids=None, artist_ids=None):
     """Queue a lyrics-only search and download for albums (and every album of the artists). Tracks that already have
-    lyrics are skipped. Returns (job, started); started is False when a lyrics download is already running."""
-    import threading
-
-    from resonance import artwork, jobs, library
+    lyrics are skipped. Returns (job, added): added is None for a new job, or how many albums joined the running one."""
+    from resonance import library
 
     ids = []
     seen = set()
@@ -214,61 +285,78 @@ def start_download(album_ids=None, artist_ids=None):
             add(row["id"])
     if not ids:
         raise AppError("Select at least one album or artist")
-    running = db.fetchone(
-        "SELECT * FROM work_jobs WHERE kind = 'missing-lyrics' AND status = 'running' ORDER BY started_at DESC LIMIT 1"
-    )
-    if running:
-        return running, False
     asked_for = len(ids)
     ids, complete, recent = albums_to_search(ids)
-    row = jobs.begin_work("missing-lyrics", f"Searching and downloading lyrics for {len(ids)} albums", len(ids))
-    from resonance import job_resume
+    with _guard:
+        if _download is not None:
+            return dict(_download.job), _add(ids)
+        started = _begin(ids, complete, recent, asked_for, f"Searching and downloading lyrics for {len(ids)} albums")
+    _start_thread(started)
+    return started.job, None
 
-    job_resume.remember(row["id"], "missing-lyrics", ids)
 
-    def run():
-        labels = artwork._labels_for(ids, "albums")
-        order = [labels.get(album_id, "Album") for album_id in ids]
-        done = []
-        written = 0
-        counts = {"missing": 0, "complete": complete, "recent": recent, "failed": 0, "unreachable": False}
-        if asked_for > len(ids):
-            done.append(f"Not searched — {asked_for - len(ids)} of {asked_for} albums have nothing left to look for")
-        try:
-            for index, album_id in enumerate(ids, start=1):
-                label = order[index - 1]
-                queued = order[index:]
-                working = f"Working — {label} ({index} of {len(ids)})"
-                jobs.touch_work(row["id"], index - 1, working, artwork._queue_log(working, done, queued))
-                try:
-                    result = fetch_album(album_id, only_missing=True)
-                    written += int(result.get("written") or 0)
-                    counts["missing"] += int(result.get("missing") or 0)
-                    counts["recent"] += int(result.get("recent") or 0)
-                    counts["from_lyrica"] = counts.get("from_lyrica", 0) + int(result.get("from_lyrica") or 0)
-                    if result.get("unavailable"):
-                        counts["unreachable"] = True
-                        counts["failed"] += 1
-                        done.insert(0, f"Failed — {label} — LRCLIB is not reachable")
-                    elif result.get("written"):
-                        done.insert(0, f"Saved — {label} — {result['written']} lyrics, {result.get('missing') or 0} not found")
-                    elif result.get("missing"):
-                        done.insert(0, f"No lyrics — {label} — {result['missing']} not found")
-                    elif result.get("recent"):
-                        done.insert(0, f"Skipped — {label} — {result['recent']} not found less than {RECHECK_DAYS} days ago")
-                    else:
-                        counts["complete"] += 1
-                        done.insert(0, f"Already complete — {label}")
-                except Exception as exc:
+def _next(download):
+    """(place in line, album id, albums after it), or None when the download is done and takes no more albums."""
+    global _download
+
+    with _guard:
+        if download.at >= len(download.ids):
+            _download = None
+            return None
+        download.at += 1
+        return download.at, download.ids[download.at - 1], download.ids[download.at:]
+
+
+def _run(download):
+    global _download
+    from resonance import artwork, jobs
+
+    job_id, counts = download.job["id"], download.counts
+    done = []
+    written = 0
+    if download.asked_for > len(download.ids):
+        done.append(f"Not searched — {download.asked_for - len(download.ids)} of {download.asked_for} albums have nothing left to look for")
+    try:
+        while (step := _next(download)) is not None:
+            index, album_id, after = step
+            label = download.labels.get(album_id, "Album")
+            queued = [download.labels.get(item, "Album") for item in after]
+            working = f"Working — {label} ({index} of {len(download.ids)})"
+            jobs.touch_work(job_id, index - 1, working, artwork._queue_log(working, done, queued))
+
+            def song(text, before=index - 1, album=working, waiting=queued):
+                line = f"{album} · {text}"
+                jobs.touch_work(job_id, before, line, artwork._queue_log(line, done, waiting))
+
+            try:
+                result = fetch_album(album_id, only_missing=True, on_progress=song)
+                written += int(result.get("written") or 0)
+                counts["missing"] += int(result.get("missing") or 0)
+                counts["recent"] += int(result.get("recent") or 0)
+                counts["from_lyrica"] = counts.get("from_lyrica", 0) + int(result.get("from_lyrica") or 0)
+                if result.get("unavailable"):
+                    counts["unreachable"] = True
                     counts["failed"] += 1
-                    done.insert(0, f"Failed — {label} — {exc}")
-                jobs.touch_work(row["id"], index, f"Finished {index} of {len(ids)}", artwork._queue_log("", done, queued))
-            jobs.finish_work(
-                row["id"], "completed", download_summary(written, asked_for, counts), len(ids),
-                artwork._queue_log("", done, []),
-            )
-        except Exception as exc:
-            jobs.finish_work(row["id"], "failed", str(exc)[:300], log=artwork._queue_log("", done, []))
-
-    threading.Thread(target=run, name="missing-lyrics", daemon=True).start()
-    return row, True
+                    done.insert(0, f"Failed — {label} — LRCLIB is not reachable")
+                elif result.get("written"):
+                    done.insert(0, f"Saved — {label} — {result['written']} lyrics, {result.get('missing') or 0} not found")
+                elif result.get("missing"):
+                    done.insert(0, f"No lyrics — {label} — {result['missing']} not found")
+                elif result.get("recent"):
+                    done.insert(0, f"Skipped — {label} — {result['recent']} not found less than {RECHECK_DAYS} days ago")
+                else:
+                    counts["complete"] += 1
+                    done.insert(0, f"Already complete — {label}")
+            except Exception as exc:
+                counts["failed"] += 1
+                done.insert(0, f"Failed — {label} — {exc}")
+            jobs.touch_work(job_id, index, f"Finished {index} of {len(download.ids)}", artwork._queue_log("", done, queued))
+        jobs.finish_work(
+            job_id, "completed", download_summary(written, download.asked_for, counts), len(download.ids),
+            artwork._queue_log("", done, []),
+        )
+    except Exception as exc:
+        with _guard:
+            if _download is download:
+                _download = None
+        jobs.finish_work(job_id, "failed", str(exc)[:300], log=artwork._queue_log("", done, []))

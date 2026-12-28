@@ -139,7 +139,7 @@ def _query(kind, albums=False, folders=False):
     table = parts["table"]
     digests = ", ".join(f"{_digest(parts[name], 't')} AS {name}" for name in CATEGORIES)
     if kind == "movie":
-        return (f"SELECT t.id::text AS id, {digests} FROM movies t WHERE t.root = ANY(%s) AND NOT COALESCE(t.wanted, FALSE)"
+        return (f"SELECT t.id::text AS id, {digests}, (SELECT f.path FROM video_files f WHERE f.id = t.file_id) AS file FROM movies t WHERE t.root = ANY(%s) AND NOT COALESCE(t.wanted, FALSE)"
                 + (" AND (t.path = ANY(%s) OR t.folder = ANY(%s))" if folders else ""))
     show_in = " AND s.path = ANY(%s)" if folders else ""
     if kind == "show":
@@ -149,7 +149,7 @@ def _query(kind, albums=False, folders=False):
         return (f"SELECT t.id::text AS id, {digests} FROM tv_seasons t JOIN tv_shows s ON s.id = t.show_id "
                 "WHERE s.root = ANY(%s) AND NOT COALESCE(s.wanted, FALSE)" + show_in)
     if kind == "episode":
-        return (f"SELECT t.id::text AS id, {digests} FROM tv_episodes t JOIN tv_shows s ON s.id = t.show_id "
+        return (f"SELECT t.id::text AS id, {digests}, t.path AS file FROM tv_episodes t JOIN tv_shows s ON s.id = t.show_id "
                 "WHERE s.root = ANY(%s) AND NOT t.missing AND NOT COALESCE(s.wanted, FALSE)" + show_in)
     if kind == "album":
         # Tags written into the tracks are album metadata too.
@@ -165,7 +165,8 @@ def _query(kind, albums=False, folders=False):
 
 
 def snapshot(media, roots=None, albums=None, folders=None):
-    """{"kind:id": {"metadata": digest, "artwork": digest, "ratings": digest}} for every item the scan can touch.
+    """{"kind:id": {"metadata": digest, "artwork": digest, "ratings": digest, "file": path}} for every item the scan can
+    touch. file is the video file of a movie or an episode, empty for the rest.
 
     albums (music) are the album folders of a scan of chosen albums: only they and their artists are read, not the
     whole library. Never raises: a failed snapshot only means no refresh is sent."""
@@ -182,7 +183,7 @@ def snapshot(media, roots=None, albums=None, folders=None):
             else:
                 params = (list(albums),) if albums else ()
             for row in db.fetchall(_query(kind, bool(albums) and media == "music", narrow), params):
-                found[f"{kind}:{row['id']}"] = {name: row.get(name) or "" for name in CATEGORIES}
+                found[f"{kind}:{row['id']}"] = {name: row.get(name) or "" for name in (*CATEGORIES, "file")}
     except Exception:
         logger.exception("could not record the %s items before the scan", media)
         return None
@@ -192,34 +193,77 @@ def snapshot(media, roots=None, albums=None, folders=None):
 # Folders a webhook import is scanning right now. The import sends its own library update as its last step, after the
 # scrape has written the .nfo (with the stream details the players show as media flags). Refreshing an item the
 # import's scan just added would make a player scan the folder at once and add the item from a half-finished folder;
-# the later library update then finds it already there and does not read the .nfo again.
-_importing = {}
+# the later library update then finds it already there and does not read the .nfo again. A replaced file is the same: the
+# player does not know the new file name. So nothing is sent during the scan of an import. What it changed is held in the
+# list importing() yields, and send_held() sends it once the import has scraped and written everything.
+_importing = {}                 # folder -> the held lists of the imports scanning it, newest last
 _importing_lock = threading.Lock()
 
 
 @contextmanager
 def importing(folders):
-    """Mark these folders as being scanned by an import for as long as the block runs."""
+    """Mark these folders as being scanned by an import for as long as the block runs. Yields the list that collects
+    what the players get afterwards (send_held)."""
     paths = [str(folder) for folder in folders or [] if folder]
+    held = []
     with _importing_lock:
         for path in paths:
-            _importing[path] = _importing.get(path, 0) + 1
+            _importing.setdefault(path, []).append(held)
     try:
-        yield
+        yield held
     finally:
         with _importing_lock:
             for path in paths:
-                left = _importing.get(path, 0) - 1
-                if left > 0:
+                left = [item for item in _importing.get(path, []) if item is not held]
+                if left:
                     _importing[path] = left
                 else:
                     _importing.pop(path, None)
 
 
 def import_scan(folders):
-    """True when this scan of chosen folders is an import's scan."""
+    """The held list when this scan of chosen folders is an import's scan, else None."""
     with _importing_lock:
-        return any(str(folder) in _importing for folder in folders or [])
+        return next((_importing[str(folder)][-1] for folder in folders or [] if str(folder) in _importing), None)
+
+
+def _hold(held, keys, before, after, categories, log):
+    """Keep what an import's scan changed until its scrape is done. A new or replaced file reaches the players with the
+    import's library update, so it is marked and only sent by itself when no such update goes out."""
+    files = [key for key in keys if key not in before or (before[key].get("file") or "") != (after[key].get("file") or "")]
+    rest = [key for key in keys if key not in files]
+    if files:
+        one = len(files) == 1
+        log(f"Client libraries: {len(files)} new or replaced {'item' if one else 'items'} of this import {'goes' if one else 'go'} to the "
+            "players with the import's library update, after the scrape and the .nfo")
+        held.extend({**item, "with_update": True} for item in targets(files))
+    if rest:
+        items = targets(rest)
+        if "artwork" in categories:
+            _with_new_art(items, [key for key in rest if before[key].get("artwork") != after[key].get("artwork")])
+        log(f"Client libraries: {len(items)} {'item' if len(items) == 1 else 'items'} with new {_names(categories)} "
+            "refreshed after the import's scrape")
+        held.extend(items)
+
+
+def send_held(media, held, updated):
+    """Refresh what an import's scan changed, now that the scrape has written its .nfo. updated: the import's library
+    update was queued; it brings the new and replaced files, so those are not sent a second time. Never raises."""
+    items = [{key: value for key, value in item.items() if key != "with_update"}
+             for item in held if not (updated and item.get("with_update"))]
+    held.clear()
+    if not items:
+        return []
+    try:
+        from curator.library_queue import queue_refresh
+
+        queued, skipped = queue_refresh(media, items)
+        for line in skipped:
+            logger.info("after the import: %s", line)
+        return queued
+    except Exception:
+        logger.exception("the changed items of an import were not queued for the players")
+        return []
 
 
 def changed(before, after, categories):
@@ -301,17 +345,12 @@ def after_scan(media, roots, before, log, albums=None, folders=None):
         if after is None:
             return 0
         keys = changed(before, after, categories)
-        if keys and import_scan(folders):
-            added = [key for key in keys if key not in before]
-            if added:
-                keys = [key for key in keys if key in before]
-                noun = "item" if len(added) == 1 else "items"
-                log(f"Client libraries: {len(added)} new {noun} of this import {'goes' if len(added) == 1 else 'go'} to the "
-                    "players with the import's library update, after the scrape and the .nfo")
-                if not keys:
-                    return 0
         if not keys:
             log("Client libraries: no item got new " + _names(categories))
+            return 0
+        held = import_scan(folders)
+        if held is not None and not dry:
+            _hold(held, keys, before, after, categories, log)
             return 0
         items = targets(keys)
         if not items:

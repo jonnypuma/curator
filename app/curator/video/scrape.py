@@ -139,7 +139,9 @@ def status(include_log=True):
         if include_log:
             snapshot["log"] = "\n".join(_log)
         snapshot["sets"] = _sets_snapshot(include_log)
-    return snapshot
+    from resonance import eta
+
+    return eta.stamp(snapshot, f"scrape:{snapshot.get('started_at')}")
 
 
 def running():

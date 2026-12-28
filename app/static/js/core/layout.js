@@ -19,13 +19,18 @@ function applyDensity(name) {
 }
 
 const MIN_CENTER_PANE = 360;
+const PHONE_WIDTH = 800;          // up to here one pane shows at a time (panes.js, and the same width in app.css)
+
+function isPhoneWidth() {
+    return window.innerWidth <= PHONE_WIDTH;
+}
 
 function applyPanes() {
     const main = document.querySelector("main");
     const left = document.getElementById("left-pane");
     const right = document.getElementById("right-pane");
     if (!main || !left || !right) return;
-    if (window.innerWidth <= 1100) {
+    if (isPhoneWidth()) {
         main.style.gridTemplateColumns = "";
         left.classList.remove("is-collapsed");
         right.classList.remove("is-collapsed");
@@ -50,7 +55,7 @@ function applyPanes() {
 function bindSplitters() {
     document.querySelectorAll(".pane-split").forEach((handle) => {
         handle.addEventListener("mousedown", (event) => {
-            if (event.button !== 0 || window.innerWidth <= 1100) return;
+            if (event.button !== 0 || isPhoneWidth()) return;
             const side = handle.dataset.split;
             const origin = event.clientX;
             const start = state.pane[side];

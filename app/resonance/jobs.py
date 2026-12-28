@@ -282,7 +282,9 @@ def list_work():
 
     Running jobs are always in the list: a long job (a lyrics download for the whole library) must not drop out of
     the Jobs panel when twenty short ones (Kodi library scans) start after it."""
-    return db.fetchall(
+    from resonance import eta
+
+    return [eta.stamp(row, f"work:{row.get('id')}") for row in db.fetchall(
         """
         (SELECT * FROM work_jobs WHERE status IN ('running', 'queued'))
         UNION ALL
@@ -290,7 +292,7 @@ def list_work():
          ORDER BY started_at DESC NULLS LAST LIMIT 20)
         ORDER BY started_at DESC NULLS LAST
         """
-    )
+    )]
 
 
 def start_scan(force=False, mode="incremental", roots=None, verbose=False, albums=None, origin="manual"):
@@ -566,8 +568,12 @@ def current_job():
     if row.get("status") == "running":
         from resonance import scan_pace
 
+        from resonance import eta
+
         row = dict(row)
         row["pace"] = scan_pace.snapshot()
+        # Each phase counts its own items, so the time is for the phase that runs.
+        eta.stamp(row, f"scan:{row.get('id')}:{row.get('phase')}")
     return row
 
 
@@ -610,6 +616,9 @@ def begin_work(kind, message, total=0):
 
 
 def touch_work(job_id, processed, message, log):
+    from resonance import eta
+
+    eta.note(f"work:{job_id}", processed)
     db.execute(
         """
         UPDATE work_jobs

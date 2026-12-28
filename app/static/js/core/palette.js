@@ -5,6 +5,7 @@ function paletteActions() {
         { id: "video-tv", label: "Go to TV Shows" },
         { id: "video-sets", label: "Go to Movie Sets" },
         { id: "music", label: "Go to Music" },
+        { id: "attention", label: "Open Needs attention" },
         { id: "queue", label: "Open Webhook Queue" },
         { id: "insights", label: "Open Library Analytics" },
         { id: "tags", label: "Open Tag Manager" },
@@ -177,6 +178,7 @@ function runPalette(kind, id) {
         const sheet = document.getElementById("shortcuts-modal");
         return sheet ? sheet.classList.remove("hidden") : null;
     }
+    if (id === "attention") return typeof openAttention === "function" ? openAttention() : null;
     if (id === "queue") return typeof openQueuePanel === "function" ? openQueuePanel() : null;
     if (id === "insights") return typeof openInsights === "function" ? openInsights() : null;
     if (id === "tags") return typeof openTagManager === "function" ? openTagManager(null) : null;

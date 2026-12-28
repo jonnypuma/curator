@@ -458,19 +458,25 @@ def apply_one(drop_id, dest, log, cancel=None):
     return [keep["path"], drop["path"]] if done else []
 
 
-def groups():
-    """Every show that sits in several folders: the folder with the most episodes stays, the others merge into it."""
+def sets():
+    """The ids of every show that sits in several folders, one set for each. No folder is read."""
     from curator.video import copies
 
     twins = copies.show_twins()
-    seen, sets = set(), []
+    seen, found = set(), []
     for show_id, others in twins.items():
         if show_id in seen:
             continue
         members = {show_id, *others}
         seen |= members
-        sets.append(members)
-    if not sets:
+        found.append(members)
+    return found
+
+
+def groups():
+    """Every show that sits in several folders: the folder with the most episodes stays, the others merge into it."""
+    twins = sets()
+    if not twins:
         return []
     rows = db.fetchall(
         """
@@ -480,11 +486,11 @@ def groups():
                  WHERE e.show_id = s.id) AS size_bytes
         FROM tv_shows s WHERE s.id = ANY(%s::uuid[])
         """,
-        ([item for members in sets for item in members],),
+        ([item for members in twins for item in members],),
     )
     by_id = {row["id"]: dict(row) for row in rows}
     found, placed = [], set()
-    for members in sets:
+    for members in twins:
         shows = sorted((by_id[item] for item in members if item in by_id),
                        key=lambda row: (-int(row["episodes"] or 0), -int(row["size_bytes"] or 0), row["path"] or ""))
         shows = [row for row in shows if row["id"] not in placed]

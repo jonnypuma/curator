@@ -730,7 +730,7 @@ def _get(url):
             last = exc
             logger.info("allmusic request failed %s: %s", url, exc)
             if attempt < 2:
-                _pause(1.5 + attempt)
+                _pause(1.5 + attempt, url)
                 continue
             return None
         status = getattr(response, "status_code", 0) or 0
@@ -738,7 +738,7 @@ def _get(url):
             return None
         if status in (403, 429, 503):
             if attempt < 2:
-                _pause(3.0 if status == 403 else 5.0)
+                _pause(3.0 if status == 403 else 5.0, url)
                 continue
             _mark_down(url, 180)
             logger.info("allmusic refused %s: HTTP %s", url, status)

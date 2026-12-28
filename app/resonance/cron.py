@@ -432,6 +432,20 @@ def describe_cron(expr):
     return f"Custom crontab ({clean_expr})"
 
 
+def run_text(moment, now):
+    """"Sunday, Dec 27 at 03:00 (in 2d 4h)"."""
+    total_seconds = int((moment - now).total_seconds())
+    if total_seconds < 60:
+        rel = "in less than a minute"
+    elif total_seconds < 3600:
+        rel = f"in {total_seconds // 60}m"
+    elif total_seconds < 86400:
+        rel = f"in {total_seconds // 3600}h {(total_seconds % 3600) // 60}m"
+    else:
+        rel = f"in {total_seconds // 86400}d {(total_seconds % 86400) // 3600}h"
+    return f"{moment.strftime('%A, %b %d at %H:%M')} ({rel})"
+
+
 def schedule_summary(cfg):
     """
     Compile complete schedule status and next run for settings API responses.
@@ -456,23 +470,7 @@ def schedule_summary(cfg):
     next_run_dt = next_cron_run(cron_expr, now=now, tz=tz) if is_valid else None
 
     next_run_iso = next_run_dt.isoformat() if next_run_dt else None
-    next_run_display = ""
-    if next_run_dt:
-        diff = next_run_dt - now
-        total_seconds = int(diff.total_seconds())
-        if total_seconds < 60:
-            rel = "in less than a minute"
-        elif total_seconds < 3600:
-            rel = f"in {total_seconds // 60}m"
-        elif total_seconds < 86400:
-            h = total_seconds // 3600
-            m = (total_seconds % 3600) // 60
-            rel = f"in {h}h {m}m"
-        else:
-            days = total_seconds // 86400
-            h = (total_seconds % 86400) // 3600
-            rel = f"in {days}d {h}h"
-        next_run_display = f"{next_run_dt.strftime('%A, %b %d at %H:%M')} ({rel})"
+    next_run_display = run_text(next_run_dt, now) if next_run_dt else ""
 
     return {
         "enabled": enabled,

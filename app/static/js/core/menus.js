@@ -551,10 +551,15 @@ async function findMetadataForArtists(ids) {
 
 async function downloadLyrics(body) {
     const data = await api("/api/lyrics/download", { method: "POST", body });
-    if (!data.started) throw new Error("A lyrics download is already running.");
     state.missingLyricsSeen = "running";
     state.working = true;
     schedulePoll(300);
+    if (data.added !== null && data.added !== undefined) {
+        notify(data.added
+            ? `Added ${data.added} album${data.added === 1 ? "" : "s"} to the lyrics download that is running.`
+            : "Nothing was added to the lyrics download that is running: these albums wait in it already, or have nothing left to look for.", "info");
+        return;
+    }
     notify("Searching and downloading lyrics. Tracks that already have lyrics are skipped. Progress is in the Jobs panel, and a notice says what was saved when it ends.", "info");
 }
 

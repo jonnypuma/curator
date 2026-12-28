@@ -32,7 +32,7 @@ _stop = threading.Event()
 _wake = threading.Event()
 _abort_guard = threading.Lock()
 _abort = set()
-_current = {"media": "", "paths": set(), "ids": set()}
+_current = {"media": "", "paths": set(), "ids": set(), "held": ("", [])}
 _thread = None
 _emit = None
 _state = {"running": False, "message": "", "waiting": "", "done": 0, "total": 0}
@@ -747,6 +747,9 @@ def run(interrupt=False):
         _event("curator", "Run", f"{len(rows)} queued items", "", "error", str(exc))
         journey.fail_open(trips, str(exc))
         message = str(exc)
+        from curator import scan_refresh
+
+        scan_refresh.send_held(*_current["held"], updated=False)
     finally:
         if done:
             db.execute("DELETE FROM ingest_queue WHERE id = ANY(%s::uuid[]) AND status = 'running'", (ids,))
@@ -757,7 +760,7 @@ def run(interrupt=False):
             (EVENT_LIMIT,),
         )
         _state.update({"running": False, "message": "", "done": 0, "total": 0})
-        _current.update({"media": "", "paths": set(), "ids": set()})
+        _current.update({"media": "", "paths": set(), "ids": set(), "held": ("", [])})
         with _abort_guard:
             _abort.clear()
         refresh()
@@ -767,6 +770,7 @@ def run(interrupt=False):
 
 
 def _video(media, group, auto, interrupt=False):
+    from curator import scan_refresh
     from curator.video import scanner, store
 
     noun = "movie" if media == "movies" else "show"
@@ -786,10 +790,9 @@ def _video(media, group, auto, interrupt=False):
         journey.stage(trips, "scan", "running", f"Scanning {len(targets)} {noun} folder{'s' if len(targets) != 1 else ''}")
         result = None
         waited = False
+        held = []                   # what the scan changed for the players, sent after the scrape
         while not _stop.is_set():
-            from curator import scan_refresh
-
-            with scan_refresh.importing(targets):
+            with scan_refresh.importing(targets) as held:
                 result = scanner.run_targeted(media, root, targets, held=True, interrupt=interrupt)
             if result is not None:
                 break
@@ -807,7 +810,9 @@ def _video(media, group, auto, interrupt=False):
         if result is None:
             raise RuntimeError("The queue is waiting for the scan to finish")
         scanned += len(targets)
+        _current["held"] = (media, held)
         if _current_stopped() or (result or {}).get("status") == "cancelled":
+            scan_refresh.send_held(media, held, updated=False)
             journey.fail_open(trips, "Cancelled")
             db.execute(
                 "DELETE FROM ingest_queue WHERE id = ANY(%s::uuid[]) AND status = 'running'",
@@ -855,6 +860,7 @@ def _video(media, group, auto, interrupt=False):
                                     quality=queue_quality.for_ingest(media, rows), trigger=_trigger(rows))
         if not queued:
             journey.stage(trips, "library", "skipped", "No player library update is turned on for this media")
+        scan_refresh.send_held(media, held, updated=bool(queued))
         db.execute(
             "DELETE FROM ingest_queue WHERE id = ANY(%s::uuid[]) AND status = 'running'",
             ([str(row["id"]) for row in rows],),

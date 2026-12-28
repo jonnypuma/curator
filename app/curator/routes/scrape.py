@@ -1114,7 +1114,6 @@ class UnlockBody(BaseModel):
     fields: list[str]
 
 
-@router.post("/items/{kind}/{item_id}/lock-fields")
 def _lock_aspect(kind, row_id, fields, locked):
     """The padlock of the real aspect ratio keeps a measured or typed value (locked) or lets it be measured again."""
     if kind not in ("movie", "episode") or not ASPECT_FIELDS & set(fields or []):
@@ -1125,6 +1124,7 @@ def _lock_aspect(kind, row_id, fields, locked):
     real_aspect.set_locked(found["path"], found["size_bytes"], found["mtime"], kind, locked)
 
 
+@router.post("/items/{kind}/{item_id}/lock-fields")
 def lock_fields(kind: str, item_id: str, body: UnlockBody):
     if kind not in EDITABLE:
         raise AppError("Unknown item type", 400)

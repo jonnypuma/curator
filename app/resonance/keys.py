@@ -77,6 +77,7 @@ def test_service(service, typed=None, cleared=False):
     if not label:
         raise ValueError(service)
     from resonance.connections import clear, note
+    from resonance.sources.client import plain_error
 
     if service in KEYLESS:
         return _test_keyless(service, label)
@@ -93,7 +94,7 @@ def test_service(service, typed=None, cleared=False):
         ok = _CHECK[service](key)
     except Exception as exc:
         logger.info("connection test %s failed: %s", label, type(exc).__name__)
-        note(service, f"{label} connection test failed: {exc}")
+        note(service, f"{label} connection test failed: {plain_error(exc)}")
         return {"ok": False, "service": label}
     if ok:
         logger.info("connection test %s successful", label)

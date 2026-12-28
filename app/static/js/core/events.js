@@ -464,6 +464,11 @@ async function onClick(event) {
     if (name.startsWith("tags-")) return onTagsAction(name, action);
     if (name.startsWith("trash-")) return onTrashAction(name, action);
     if (name.startsWith("leftout-")) return onLeftOutAction(name, action);
+    if (name.startsWith("editions-")) return onEditionsAction(name, action);
+    if (name.startsWith("wrongtags-")) return onWrongTagsAction(name, action);
+    if (name.startsWith("schedules-")) return onSchedulesAction(name, action);
+    if (name.startsWith("attention-")) return onAttentionAction(name, action);
+    if (name === "phone-tools") return togglePhoneTools();
     if (name.startsWith("health-")) return onHealthAction(name, action);
     if (name.startsWith("collab-")) return onCollabAction(name, action);
     if (name.startsWith("split-")) return onSplitAction(name, action);

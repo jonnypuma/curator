@@ -757,7 +757,7 @@ class _Progress:
     # The stage names the progress bar shows (static/js/core/scan.js PHASE_LABELS).
     STAGE_LABELS = {"directory": "Directory walk", "delta": "Changed files", "musicbrainz": "MusicBrainz",
                     "sidecars": "Sidecar audit", "metadata": "Metadata", "artwork": "Artwork", "lyrics": "Lyrics",
-                    "nfo": "Write .nfo"}
+                    "nfo": "Write .nfo", "fingerprint": "Fingerprints"}
 
     def _stage(self, phase):
         """When the scan moves to another stage, write how long the one it leaves took."""
@@ -1024,19 +1024,22 @@ def scan_release(job_id, album_path, artist_path=None):
         _record_catalogue_notes(progress, scanned_ids)
         _nfos_from_scan(progress, [root], "incremental", lookup_ids)
         fingerprinted = 0
-        lyrics_written = 0
+        lyrics_follow = False
+        progress._stage("fingerprint")          # timed by itself, not as part of the .nfo step before it
         try:
             fingerprinted = _fingerprint_release(progress, artist_id, album_path)
         except Exception as exc:
             progress.log(f"Fingerprint failed: {exc}", message="Fingerprint failed")
         try:
-            lyrics_written = _lyrics_release(progress, artist_id, album_path)
+            lyrics_follow = _lyrics_release(progress, artist_id, album_path)
         except Exception as exc:
             progress.log(f"Lyrics lookup failed: {exc}", message="Lyrics lookup failed")
         message = f"Lidarr indexed {label}, {unchanged} unchanged, {changed} changed/new"
         if looked_up_labels:
             message += f", {len(looked_up_labels)} looked up"
-        message += f", fingerprinted {fingerprinted} tracks, lyrics written for {lyrics_written} tracks"
+        message += f", fingerprinted {fingerprinted} tracks"
+        if lyrics_follow:
+            message += ", lyrics follow in their own job"
         if errors:
             message += f", {errors} errors"
         progress.end_stage()
@@ -1116,18 +1119,14 @@ def _fingerprint_release(progress, artist_id, album_path):
 
 
 def _lyrics_release(progress, artist_id, album_path):
-    """Fetch lyrics for tracks on the imported album that do not have them yet."""
+    """Leave the missing lyrics of the imported album to the lyrics job. True when there is a song to search."""
     from resonance import lyrics
 
     album = _release_album(artist_id, album_path)
-    if not album:
-        return 0
-    title = album.get("title") or "album"
-    progress.log(f"Fetching missing lyrics for {title}", message=f"Fetching lyrics for {title}")
-    result = lyrics.fetch_album(album["id"], only_missing=True)
-    written = int(result.get("written") or 0)
-    progress.log(f"Lyrics written for {written} tracks", message=f"Lyrics written for {written} tracks")
-    return written
+    if not album or not lyrics.after_import(album["id"]):
+        return False
+    progress.log("Lyrics: searched in a job of their own, so the import does not wait for them")
+    return True
 
 
 class _ScanIndex:
@@ -2993,6 +2992,19 @@ def _rematch(progress, roots, album_ids=None, mode="incremental", force=False):
 
 
 def _fill_stored_mb_metadata(progress, roots, mode, album_ids):
+    """Fill blank release fields from MusicBrainz, then from the tags for what it could not give.
+
+    Lidarr writes the label into the files, so an album has it even when MusicBrainz is busy. A scan of the whole
+    library (album_ids None) reads the tags before its lookups.
+    """
+    _fill_from_musicbrainz(progress, roots, mode, album_ids)
+    if album_ids:
+        from resonance.library import store_missing_release_fields
+
+        store_missing_release_fields(album_ids=album_ids)
+
+
+def _fill_from_musicbrainz(progress, roots, mode, album_ids):
     """Copy blank MusicBrainz fields for albums that already have a release id.
 
     Full and deep scans check every album in the folders. An incremental scan
@@ -3087,7 +3099,8 @@ def _fill_stored_mb_metadata(progress, roots, mode, album_ids):
         label = f"{album.get('artist_name') or 'Artist'} — {album.get('title') or 'Album'}"
         try:
             with calltime.tally() as spent:
-                count = match.fill_stored_release(str(album["id"]))
+                # A scan of the whole library does not wait for a busy MusicBrainz: release_details asks again later.
+                count = match.fill_stored_release(str(album["id"]), patient=album_ids is not None)
             _log_time(progress, f"MusicBrainz metadata: {label}", spent)
         except Exception as exc:
             from resonance.jobs import ScanCancelled

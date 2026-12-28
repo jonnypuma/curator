@@ -556,12 +556,19 @@ def start_timer():
     threading.Thread(target=_timer_loop, name="player-sync-timer", daemon=True).start()
 
 
+def next_timer_run():
+    """When the timer syncs next (seconds since 1970), or None while it is off or was just turned on."""
+    return _timer.get("next")
+
+
 def _timer_loop():
     from curator.video import config
 
     while True:
         hours = int(config.current().get("watch_sync_hours") or 0)
-        time.sleep(max(1, hours or 1) * 3600)
+        wait = max(1, hours or 1) * 3600
+        _timer["next"] = time.time() + wait if hours else None
+        time.sleep(wait)
         if hours and _chosen_players():
             try:
                 start(config.current().get("watch_sync_mode") or "both")

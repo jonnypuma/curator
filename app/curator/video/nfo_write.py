@@ -17,9 +17,11 @@ VIDEO_CODECS = {
 }
 AUDIO_CODECS = (
     ("truehd", "truehd"), ("dts:x", "dtshd_ma"), ("dts-hd ma", "dtshd_ma"), ("dts-hd hra", "dtshd_hra"),
-    ("dts", "dca"), ("e-ac3", "eac3"), ("eac3", "eac3"), ("dd+", "eac3"), ("ac3", "ac3"), ("dolby digital", "ac3"),
+    ("dts", "dca"), ("dolby digital plus", "eac3"), ("e-ac-3", "eac3"), ("e-ac3", "eac3"), ("eac3", "eac3"), ("dd+", "eac3"),
+    ("ac-3", "ac3"), ("ac3", "ac3"), ("dolby digital", "ac3"),
     ("aac", "aac"), ("flac", "flac"), ("opus", "opus"), ("vorbis", "vorbis"), ("mp3", "mp3"), ("mp2", "mp2"),
-    ("pcm", "pcm"), ("lpcm", "pcm"), ("atmos", "truehd"),
+    ("pcm", "pcm"), ("lpcm", "pcm"),
+    ("atmos", "eac3"),                # Atmos without TrueHD (which matches above) is Dolby Digital Plus with Atmos
 )
 HDR_TYPES = {"dovi": "dolbyvision", "hdr10": "hdr10", "hdr10plus": "hdr10", "hlg": "hlg"}
 # Kodi's built-in version types. Their ids are the string numbers. Names a library adds itself
